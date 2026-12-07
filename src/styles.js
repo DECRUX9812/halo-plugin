@@ -33,6 +33,9 @@ export const CSS = String.raw`
 }
 
 .halo-layer {
+  --halo-tint: var(--dt-primary, var(--dt-primary-solid, var(--ui-accent, #5b8aff)));
+  --halo-ink: var(--dt-foreground, var(--ui-text-primary, #ededed));
+  --halo-surface: var(--dt-card, var(--ui-bg-elevated, #1b1b1e));
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -1117,9 +1120,9 @@ export const CSS = String.raw`
 
 /* Docked rail: just the bot, its state, and a way back. */
 .halo-rail { gap: 9px; padding: 12px 6px 8px; }
-.halo-rail-name { max-width: 52px; font-size: 9.75px; }
+.halo-rail-name { max-width: 52px; font-size: 10px; }
 .halo-rail-state { margin-top: 0; gap: 4px; }
-.halo-rail-state span { text-transform: none; font-family: var(--dt-font-sans, inherit); font-size: 8px; letter-spacing: .01em; color: var(--halo-ink-2); }
+.halo-rail-state span { text-transform: none; font-family: var(--dt-font-sans, inherit); font-size: 8.5px; letter-spacing: .01em; color: var(--halo-ink-2); }
 .halo-rail-open { width: 22px; height: 22px; }
 .halo-grip[data-edge="se"]::after { opacity: .38; }
 .halo-card:hover .halo-grip[data-edge="se"]::after { opacity: .7; }
@@ -1134,12 +1137,149 @@ export const CSS = String.raw`
 .halo-card[data-compact-style="rail"] { border-left: 2px solid color-mix(in oklab, var(--halo-tint) 26%, transparent); }
 .halo-seg button[data-on="true"] { background: color-mix(in oklab, var(--halo-tint) 10%, transparent); color: var(--halo-ink); }
 
+
+/* ── edge peek + drag-to-dock ───────────────────────────────────────────── */
+.halo-card[data-compact-style="peek"] {
+  border-left: 2px solid color-mix(in oklab, var(--halo-tint) 30%, transparent);
+  transform: translateX(calc(100% - 22px));
+  transition: transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease;
+}
+.halo-card[data-compact-style="peek"][data-dock-side="left"] {
+  border-left: 0;
+  border-right: 2px solid color-mix(in oklab, var(--halo-tint) 30%, transparent);
+  border-radius: 0 12px 12px 0;
+  transform: translateX(calc(-100% + 22px));
+}
+.halo-card[data-compact-style="peek"]:hover,
+.halo-card[data-compact-style="peek"]:focus-within {
+  transform: translateX(0);
+}
+.halo-card[data-compact-style="rail"][data-dock-side="left"] {
+  border-left: 1px solid var(--halo-line);
+  border-right: 2px solid color-mix(in oklab, var(--halo-tint) 26%, transparent);
+  border-radius: 0 12px 12px 0;
+}
+.halo-peek-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  width: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.halo-card[data-dock-side="left"] .halo-peek-grip { left: auto; right: 0; }
+.halo-peek-grip::before {
+  content: "";
+  width: 2px;
+  height: 8px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--halo-tint) 62%, transparent);
+}
+.halo-peek-avatar { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1px color-mix(in oklab, var(--halo-ink) 12%, transparent); }
+.halo-peek-avatar > * { width: 100%; height: 100%; }
+.halo-peek-grip i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.halo-peek-grip i[data-tone="busy"] {
+  background: var(--halo-tint);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--halo-tint) 15%, transparent);
+  animation: halo-pulse 1.7s ease-in-out infinite;
+}
+.halo-peek-grip i[data-tone="idle"] { background: var(--ui-green, #0f6d4a); }
+.halo-peek-arrow { color: var(--halo-ink-4); }
+.halo-card[data-compact-style="peek"]:hover .halo-peek-grip,
+.halo-card[data-compact-style="peek"]:focus-within .halo-peek-grip { opacity: 0; }
+
+.halo-dock-hint {
+  position: absolute;
+  top: 18%;
+  bottom: 18%;
+  width: 14px;
+  z-index: 20;
+  border: 1px solid color-mix(in oklab, var(--halo-tint) 65%, transparent);
+  border-radius: 8px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--halo-tint) 78%, transparent), color-mix(in oklab, var(--halo-tint) 48%, transparent));
+  box-shadow: 0 0 32px color-mix(in oklab, var(--halo-tint) 50%, transparent), inset 0 1px 0 rgba(255,255,255,.35);
+  pointer-events: none;
+  animation: halo-dock-pulse 1.15s ease-in-out infinite;
+}
+.halo-dock-hint::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-top: 2px solid #fff;
+  border-right: 2px solid #fff;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.halo-dock-hint[data-side="left"]::before { transform: translate(-50%, -50%) rotate(-135deg); }
+.halo-dock-hint::after {
+  content: "DOCK";
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--halo-tint);
+  color: var(--dt-primary-solid-foreground, #fff);
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.halo-dock-hint[data-side="right"] { right: 0; }
+.halo-dock-hint[data-side="left"] { left: 0; }
+@keyframes halo-dock-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .halo-card[data-compact-style="peek"] { transition: none !important; }
+  .halo-dock-hint { animation: none !important; opacity: 1; }
+}
 
 
 
 
 
+
+
+
+/* Peek at rest shows only the avatar + live dot; sliding out reveals the rail. */
+.halo-card[data-compact-style="peek"] .halo-rail-orb,
+.halo-card[data-compact-style="peek"] .halo-rail-name,
+.halo-card[data-compact-style="peek"] .halo-rail-state,
+.halo-card[data-compact-style="peek"] .halo-rail-open {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.halo-card[data-compact-style="peek"]:hover .halo-rail-orb,
+.halo-card[data-compact-style="peek"]:hover .halo-rail-name,
+.halo-card[data-compact-style="peek"]:hover .halo-rail-state,
+.halo-card[data-compact-style="peek"]:hover .halo-rail-open,
+.halo-card[data-compact-style="peek"]:focus-within .halo-rail-orb,
+.halo-card[data-compact-style="peek"]:focus-within .halo-rail-name,
+.halo-card[data-compact-style="peek"]:focus-within .halo-rail-state,
+.halo-card[data-compact-style="peek"]:focus-within .halo-rail-open {
+  opacity: 1;
+}
+.halo-card[data-compact-style="peek"] .halo-peek-grip { opacity: 1; }
+.halo-card[data-compact-style="peek"]:hover .halo-peek-grip,
+.halo-card[data-compact-style="peek"]:focus-within .halo-peek-grip { opacity: 0; }
+.halo-peek-grip i { width: 6px; height: 6px; box-shadow: 0 0 0 2px var(--halo-surface); }
+
+@media (prefers-reduced-motion: reduce) {
 
   .halo-card, .halo-msg, .halo-pop-ring, .halo-body[data-tab] > * { animation: none !important; }
   .halo-card[data-anim="true"] { transition: none !important; }

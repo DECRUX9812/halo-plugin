@@ -1031,7 +1031,7 @@ function LiveElapsed({ since }) {
   return since ? <span className="halo-elapsed">· {elapsed(since)}</span> : null
 }
 
-const CompactRail = memo(function CompactRail({ busy, onExpand, session }) {
+const CompactRail = memo(function CompactRail({ busy, onExpand, peek = false, session, side = 'right' }) {
   markRender('rail')
 
   return (
@@ -1045,8 +1045,17 @@ const CompactRail = memo(function CompactRail({ busy, onExpand, session }) {
         <span>{busy ? 'Working' : 'Ready'}</span>
       </span>
       <span className="halo-rail-open">
-        <Icon name="chevron-left" size={11} />
+        <Icon name={side === 'left' ? 'chevron-right' : 'chevron-left'} size={11} />
       </span>
+      {peek ? (
+        <span aria-hidden="true" className="halo-peek-grip">
+          <span className="halo-peek-avatar">
+            <Orb name={session.name} profile={session.profile} size={13} />
+          </span>
+          <i data-tone={busy ? 'busy' : 'idle'} />
+          <Icon className="halo-peek-arrow" name={side === 'left' ? 'chevron-right' : 'chevron-left'} size={10} />
+        </span>
+      ) : null}
     </button>
   )
 })
@@ -1103,6 +1112,8 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
   const [geo, setGeo] = useState(() => loadLayout())
   const [compact, setCompact] = useState(() => loadLayout().compact === true)
   const [compactStyle, setCompactStyleState] = useState(() => loadLayout().compactStyle)
+  const [dockSide, setDockSide] = useState(() => loadLayout().dockSide)
+  const [dockHint, setDockHint] = useState(null)
   const [snap, setSnap] = useState(() => loadLayout().snap)
   const [focus, setFocus] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -1206,15 +1217,21 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
     const topGuard = stage.top || 0
     const monitor = compactStyle === 'monitor'
     const rail = compactStyle === 'rail'
+    const peek = compactStyle === 'peek'
+    const docked = rail || peek
     const maxW = Math.max(160, stage.w - LIMITS.edge * 2)
-    const w = rail ? 64 : monitor ? clamp(196, 160, maxW) : clamp(
+    const w = docked ? 64 : monitor ? clamp(196, 160, maxW) : clamp(
       Math.min(Math.max(300, geo.w), 380),
       Math.min(LIMITS.minW, stage.w - LIMITS.edge * 2),
       Math.max(280, stage.w - LIMITS.edge * 2)
     )
-    const h = rail ? 148 : monitor ? 168 : 66
-    const right = rail ? 0 : clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin))
-    const bottom = rail
+    const h = docked ? 148 : monitor ? 168 : 66
+    const right = docked
+      ? dockSide === 'left'
+        ? Math.max(0, stage.w - w)
+        : 0
+      : clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin))
+    const bottom = docked
       ? clamp(Math.round((stage.h - h - topGuard) / 2), LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin))
       : clamp(geo.bottom, LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin))
 
@@ -1226,32 +1243,42 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
   const persist = useCallback(
     (next, overrides = {}) => {
       setGeo(next)
-      saveLayout({ ...next, compact, compactStyle, snap, ...overrides })
+      saveLayout({ ...next, compact, compactStyle, dockSide, snap, ...overrides })
     },
-    [compact, compactStyle, snap]
+    [compact, compactStyle, dockSide, snap]
   )
 
   const setCompactStyle = useCallback(
     next => {
       setCompactStyleState(next)
-      saveLayout({ ...geoRef.current, compact, compactStyle: next, snap })
+      saveLayout({ ...geoRef.current, compact, compactStyle: next, dockSide, snap })
     },
-    [compact, snap]
+    [compact, dockSide, snap]
   )
 
   const setSnapMode = useCallback(
     next => {
       setSnap(next)
-      saveLayout({ ...geoRef.current, compact, compactStyle, snap: next })
+      saveLayout({ ...geoRef.current, compact, compactStyle, dockSide, snap: next })
     },
-    [compact, compactStyle]
+    [compact, compactStyle, dockSide]
   )
 
   const dockRail = useCallback(() => {
     setCompactStyleState('rail')
     setCompact(true)
-    saveLayout({ ...geoRef.current, compact: true, compactStyle: 'rail', snap })
-  }, [snap])
+    saveLayout({ ...geoRef.current, compact: true, compactStyle: 'rail', dockSide, snap })
+  }, [dockSide, snap])
+
+  const peekToEdge = useCallback(
+    (side = dockSide) => {
+      setDockSide(side)
+      setCompactStyleState('peek')
+      setCompact(true)
+      saveLayout({ ...geoRef.current, compact: true, compactStyle: 'peek', dockSide: side, snap })
+    },
+    [dockSide, snap]
+  )
 
   const setAutoMode = useCallback(next => {
     setAuto(next)
@@ -1313,10 +1340,10 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
 
       if (!equal(clamped, geoRef.current)) {
         setGeo(clamped)
-        saveLayout({ ...clamped, compact, compactStyle, snap })
+        saveLayout({ ...clamped, compact, compactStyle, dockSide, snap })
       }
     },
-    [compact, compactStyle, stage, snap]
+    [compact, compactStyle, dockSide, stage, snap]
   )
 
   // A tab can be the very first thing this card shows (deep links in the
@@ -1346,13 +1373,13 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
   const setCompactMode = useCallback(
     next => {
       setCompact(next)
-      saveLayout({ ...geoRef.current, compact: next, compactStyle, snap })
+      saveLayout({ ...geoRef.current, compact: next, compactStyle, dockSide, snap })
 
       if (!next) {
         window.setTimeout(() => inputRef.current?.focus(), 220)
       }
     },
-    [compactStyle, snap]
+    [compactStyle, dockSide, snap]
   )
 
   const selectTabRef = useRef(null)
@@ -1420,6 +1447,10 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
       if (cardRef.current) {
         cardRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0)`
       }
+
+      const leftDistance = Math.max(0, stage.w - right - effective.w)
+      const rightDistance = Math.max(0, right)
+      setDockHint(rightDistance <= 34 ? 'right' : leftDistance <= 34 ? 'left' : null)
     },
     [effective.w, effective.h, stage.w, stage.h]
   )
@@ -1446,16 +1477,26 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
         window.setTimeout(() => {
           suppressClick.current = false
         }, 0)
-        persist(
-          snapGeometry(
-            { ...geoRef.current, right: started.right - started.dx, bottom: started.bottom - started.dy },
-            stage,
-            snap
-          )
-        )
+
+        const nextRight = started.right - started.dx
+        const nextBottom = started.bottom - started.dy
+        const leftDistance = Math.max(0, stage.w - nextRight - effective.w)
+        const rightDistance = Math.max(0, nextRight)
+
+        if (Math.min(leftDistance, rightDistance) <= 42) {
+          // Flinging the window at an edge parks it as a peek handle instead
+          // of leaving it 8 px from the edge doing nothing.
+          peekToEdge(leftDistance < rightDistance ? 'left' : 'right')
+          setDockHint(null)
+          return
+        }
+
+        persist(snapGeometry({ ...geoRef.current, right: nextRight, bottom: nextBottom }, stage, snap))
       }
+
+      setDockHint(null)
     },
-    [persist, snap, stage]
+    [effective.w, peekToEdge, persist, snap, stage]
   )
 
   const toggleFocus = useCallback(() => {
@@ -1782,6 +1823,7 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
           data-busy={busy ? 'true' : 'false'}
           data-compact={compact ? 'true' : 'false'}
           data-compact-style={compact ? compactStyle : undefined}
+          data-dock-side={compact && (compactStyle === 'rail' || compactStyle === 'peek') ? dockSide : undefined}
           data-dragging={dragging ? 'true' : 'false'}
           data-flash={flash ? 'true' : 'false'}
           data-tab={tab}
@@ -1803,8 +1845,14 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
             onPointerCancel={endDrag}
             title={compact ? `${session.name} — click to expand` : 'Drag to move · double-click to focus'}
           >
-            {compact && compactStyle === 'rail' ? (
-              <CompactRail busy={busy} onExpand={() => setCompactMode(false)} session={session} />
+            {compact && (compactStyle === 'rail' || compactStyle === 'peek') ? (
+              <CompactRail
+                busy={busy}
+                onExpand={() => setCompactMode(false)}
+                peek={compactStyle === 'peek'}
+                session={session}
+                side={dockSide}
+              />
             ) : compact && compactStyle === 'monitor' ? (
               <CompactMonitor busy={busy} onExpand={() => setCompactMode(false)} session={session} />
             ) : (
@@ -1855,10 +1903,10 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
                       <button
                         className="halo-act"
                         onClick={() => setCompactMode(true)}
-                        title={compactStyle === 'monitor' ? 'Collapse to mini computer' : compactStyle === 'rail' ? 'Collapse to side rail' : 'Collapse to pill'}
+                        title={compactStyle === 'monitor' ? 'Collapse to mini computer' : compactStyle === 'peek' ? 'Collapse to peek' : compactStyle === 'rail' ? 'Collapse to side rail' : 'Collapse to pill'}
                         type="button"
                       >
-                        <Icon name={compactStyle === 'rail' ? 'chevron-right' : 'chevron-down'} size={15} />
+                        <Icon name={compactStyle === 'rail' || compactStyle === 'peek' ? 'chevron-right' : 'chevron-down'} size={15} />
                       </button>
                       <button
                         aria-expanded={menu ? 'true' : 'false'}
@@ -1871,7 +1919,12 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
                       >
                         <Icon name="dots" size={15} />
                       </button>
-                      <button className="halo-act" data-danger="true" onClick={onHide} title="Hide the window" type="button">
+                      <button
+                        className="halo-act"
+                        onClick={() => peekToEdge(dockSide)}
+                        title="Peek to edge — hover to bring it back"
+                        type="button"
+                      >
                         <Icon name="close" size={15} />
                       </button>
                     </>
@@ -1916,6 +1969,30 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
                       <Icon name="chevron-right" size={13} />
                       <span>Dock to side rail</span>
                     </button>
+                    <button
+                      className="halo-menu-item"
+                      onClick={() => {
+                        peekToEdge(dockSide)
+                        setMenu(false)
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Icon name="chevron-right" size={13} />
+                      <span>Peek to edge</span>
+                    </button>
+                    <button
+                      className="halo-menu-item"
+                      onClick={() => {
+                        onHide()
+                        setMenu(false)
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Icon name="close" size={13} />
+                      <span>Hide completely</span>
+                    </button>
                     <span className="halo-menu-sep" />
                     <span className="halo-menu-label">When collapsed</span>
                     <div className="halo-seg" role="group" aria-label="Collapsed style">
@@ -1939,6 +2016,13 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
                         type="button"
                       >
                         Rail
+                      </button>
+                      <button
+                        data-on={compactStyle === 'peek' ? 'true' : 'false'}
+                        onClick={() => setCompactStyle('peek')}
+                        type="button"
+                      >
+                        Peek
                       </button>
                     </div>
                     <label className="halo-menu-check">
@@ -2113,6 +2197,7 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
             : null}
         </div>
       )}
+      {dockHint ? <span aria-hidden="true" className="halo-dock-hint" data-side={dockHint} /> : null}
     </div>
   )
 }

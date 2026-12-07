@@ -857,6 +857,7 @@ var DEFAULTS = {
   bottom: 44,
   compact: false,
   compactStyle: "monitor",
+  dockSide: "right",
   snap: true
 };
 var LIMITS = {
@@ -882,7 +883,8 @@ function loadLayout() {
     right: finite(raw.right, DEFAULTS.right),
     bottom: finite(raw.bottom, DEFAULTS.bottom),
     compact: raw.compact === true,
-    compactStyle: raw.compactStyle === "pill" || raw.compactStyle === "rail" ? raw.compactStyle : "monitor",
+    compactStyle: raw.compactStyle === "pill" || raw.compactStyle === "rail" || raw.compactStyle === "peek" ? raw.compactStyle : "monitor",
+    dockSide: raw.dockSide === "left" ? "left" : "right",
     snap: raw.snap !== false
   };
 }
@@ -1125,7 +1127,7 @@ function useConsoleFeed({ runtimeId, active, fixture }) {
 }
 
 // src/version.js
-var BUILD = "v2.1.0";
+var BUILD = "v2.2.0";
 
 // src/HaloWindow.jsx
 import { Fragment, jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
@@ -1876,7 +1878,7 @@ function LiveElapsed({ since }) {
     elapsed(since)
   ] }) : null;
 }
-var CompactRail = memo(function CompactRail2({ busy, onExpand, session }) {
+var CompactRail = memo(function CompactRail2({ busy, onExpand, peek = false, session, side = "right" }) {
   markRender("rail");
   return /* @__PURE__ */ jsxs2("button", { "aria-label": "Open Halo", className: "halo-rail", onClick: onExpand, title: "Open Halo", type: "button", children: [
     /* @__PURE__ */ jsx2("span", { className: "halo-rail-orb", children: /* @__PURE__ */ jsx2(Orb, { name: session.name, profile: session.profile, size: 26 }) }),
@@ -1885,7 +1887,12 @@ var CompactRail = memo(function CompactRail2({ busy, onExpand, session }) {
       /* @__PURE__ */ jsx2("i", { "data-tone": busy ? "busy" : "idle" }),
       /* @__PURE__ */ jsx2("span", { children: busy ? "Working" : "Ready" })
     ] }),
-    /* @__PURE__ */ jsx2("span", { className: "halo-rail-open", children: /* @__PURE__ */ jsx2(Icon, { name: "chevron-left", size: 11 }) })
+    /* @__PURE__ */ jsx2("span", { className: "halo-rail-open", children: /* @__PURE__ */ jsx2(Icon, { name: side === "left" ? "chevron-right" : "chevron-left", size: 11 }) }),
+    peek ? /* @__PURE__ */ jsxs2("span", { "aria-hidden": "true", className: "halo-peek-grip", children: [
+      /* @__PURE__ */ jsx2("span", { className: "halo-peek-avatar", children: /* @__PURE__ */ jsx2(Orb, { name: session.name, profile: session.profile, size: 13 }) }),
+      /* @__PURE__ */ jsx2("i", { "data-tone": busy ? "busy" : "idle" }),
+      /* @__PURE__ */ jsx2(Icon, { className: "halo-peek-arrow", name: side === "left" ? "chevron-right" : "chevron-left", size: 10 })
+    ] }) : null
   ] });
 });
 var CompactMonitor = memo(function CompactMonitor2({ busy, onExpand, session }) {
@@ -1925,6 +1932,8 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   const [geo, setGeo] = useState3(() => loadLayout());
   const [compact, setCompact] = useState3(() => loadLayout().compact === true);
   const [compactStyle, setCompactStyleState] = useState3(() => loadLayout().compactStyle);
+  const [dockSide, setDockSide] = useState3(() => loadLayout().dockSide);
+  const [dockHint, setDockHint] = useState3(null);
   const [snap, setSnap] = useState3(() => loadLayout().snap);
   const [focus, setFocus] = useState3(false);
   const [dragging, setDragging] = useState3(false);
@@ -2000,44 +2009,55 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
     const topGuard = stage.top || 0;
     const monitor = compactStyle === "monitor";
     const rail = compactStyle === "rail";
+    const peek = compactStyle === "peek";
+    const docked = rail || peek;
     const maxW = Math.max(160, stage.w - LIMITS.edge * 2);
-    const w = rail ? 64 : monitor ? clamp(196, 160, maxW) : clamp(
+    const w = docked ? 64 : monitor ? clamp(196, 160, maxW) : clamp(
       Math.min(Math.max(300, geo.w), 380),
       Math.min(LIMITS.minW, stage.w - LIMITS.edge * 2),
       Math.max(280, stage.w - LIMITS.edge * 2)
     );
-    const h = rail ? 148 : monitor ? 168 : 66;
-    const right = rail ? 0 : clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin));
-    const bottom = rail ? clamp(Math.round((stage.h - h - topGuard) / 2), LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin)) : clamp(geo.bottom, LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin));
+    const h = docked ? 148 : monitor ? 168 : 66;
+    const right = docked ? dockSide === "left" ? Math.max(0, stage.w - w) : 0 : clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin));
+    const bottom = docked ? clamp(Math.round((stage.h - h - topGuard) / 2), LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin)) : clamp(geo.bottom, LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin));
     return { w, h, right, bottom };
   })();
   const effective = compact ? compactGeo : clampGeo(focus ? focusSize : geo, stage);
   const persist = useCallback2(
     (next, overrides = {}) => {
       setGeo(next);
-      saveLayout({ ...next, compact, compactStyle, snap, ...overrides });
+      saveLayout({ ...next, compact, compactStyle, dockSide, snap, ...overrides });
     },
-    [compact, compactStyle, snap]
+    [compact, compactStyle, dockSide, snap]
   );
   const setCompactStyle = useCallback2(
     (next) => {
       setCompactStyleState(next);
-      saveLayout({ ...geoRef.current, compact, compactStyle: next, snap });
+      saveLayout({ ...geoRef.current, compact, compactStyle: next, dockSide, snap });
     },
-    [compact, snap]
+    [compact, dockSide, snap]
   );
   const setSnapMode = useCallback2(
     (next) => {
       setSnap(next);
-      saveLayout({ ...geoRef.current, compact, compactStyle, snap: next });
+      saveLayout({ ...geoRef.current, compact, compactStyle, dockSide, snap: next });
     },
-    [compact, compactStyle]
+    [compact, compactStyle, dockSide]
   );
   const dockRail = useCallback2(() => {
     setCompactStyleState("rail");
     setCompact(true);
-    saveLayout({ ...geoRef.current, compact: true, compactStyle: "rail", snap });
-  }, [snap]);
+    saveLayout({ ...geoRef.current, compact: true, compactStyle: "rail", dockSide, snap });
+  }, [dockSide, snap]);
+  const peekToEdge = useCallback2(
+    (side = dockSide) => {
+      setDockSide(side);
+      setCompactStyleState("peek");
+      setCompact(true);
+      saveLayout({ ...geoRef.current, compact: true, compactStyle: "peek", dockSide: side, snap });
+    },
+    [dockSide, snap]
+  );
   const setAutoMode = useCallback2((next) => {
     setAuto(next);
     try {
@@ -2082,10 +2102,10 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
       const clamped = clampGeo(target, stage);
       if (!equal(clamped, geoRef.current)) {
         setGeo(clamped);
-        saveLayout({ ...clamped, compact, compactStyle, snap });
+        saveLayout({ ...clamped, compact, compactStyle, dockSide, snap });
       }
     },
-    [compact, compactStyle, stage, snap]
+    [compact, compactStyle, dockSide, stage, snap]
   );
   useEffect3(() => {
     if (booted.current || !stage.w || !stage.h) {
@@ -2107,12 +2127,12 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   const setCompactMode = useCallback2(
     (next) => {
       setCompact(next);
-      saveLayout({ ...geoRef.current, compact: next, compactStyle, snap });
+      saveLayout({ ...geoRef.current, compact: next, compactStyle, dockSide, snap });
       if (!next) {
         window.setTimeout(() => inputRef.current?.focus(), 220);
       }
     },
-    [compactStyle, snap]
+    [compactStyle, dockSide, snap]
   );
   const selectTabRef = useRef3(null);
   selectTabRef.current = selectTab;
@@ -2165,6 +2185,9 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
       if (cardRef.current) {
         cardRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
       }
+      const leftDistance = Math.max(0, stage.w - right - effective.w);
+      const rightDistance = Math.max(0, right);
+      setDockHint(rightDistance <= 34 ? "right" : leftDistance <= 34 ? "left" : null);
     },
     [effective.w, effective.h, stage.w, stage.h]
   );
@@ -2185,16 +2208,20 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
         window.setTimeout(() => {
           suppressClick.current = false;
         }, 0);
-        persist(
-          snapGeometry(
-            { ...geoRef.current, right: started.right - started.dx, bottom: started.bottom - started.dy },
-            stage,
-            snap
-          )
-        );
+        const nextRight = started.right - started.dx;
+        const nextBottom = started.bottom - started.dy;
+        const leftDistance = Math.max(0, stage.w - nextRight - effective.w);
+        const rightDistance = Math.max(0, nextRight);
+        if (Math.min(leftDistance, rightDistance) <= 42) {
+          peekToEdge(leftDistance < rightDistance ? "left" : "right");
+          setDockHint(null);
+          return;
+        }
+        persist(snapGeometry({ ...geoRef.current, right: nextRight, bottom: nextBottom }, stage, snap));
       }
+      setDockHint(null);
     },
-    [persist, snap, stage]
+    [effective.w, peekToEdge, persist, snap, stage]
   );
   const toggleFocus = useCallback2(() => {
     if (compact) {
@@ -2416,313 +2443,376 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   const contextPercent = typeof usage.context_percent === "number" ? usage.context_percent : null;
   const model = modelLabel(session.model);
   const hasThread = session.messages.length > 0;
-  return /* @__PURE__ */ jsx2("div", { className: "halo-layer", ref: layerRef, children: visible2 && /* @__PURE__ */ jsxs2(
-    "div",
-    {
-      className: "halo-card",
-      "data-anim": live || dragging ? "false" : "true",
-      "data-busy": busy ? "true" : "false",
-      "data-compact": compact ? "true" : "false",
-      "data-compact-style": compact ? compactStyle : void 0,
-      "data-dragging": dragging ? "true" : "false",
-      "data-flash": flash ? "true" : "false",
-      "data-tab": tab,
-      "data-narrow": effective.w < 540 ? "true" : "false",
-      ref: cardRef,
-      style: { ...cardStyle, ...tint ? { "--halo-tint": tint } : {} },
-      children: [
-        /* @__PURE__ */ jsx2("div", { className: "halo-aura" }),
-        /* @__PURE__ */ jsx2("span", { className: "halo-dragpill" }),
-        flash ? /* @__PURE__ */ jsx2("span", { className: "halo-pop-ring" }) : null,
-        /* @__PURE__ */ jsx2(
-          "div",
-          {
-            className: "halo-head",
-            onClick: onHeadClick,
-            onDoubleClick: toggleFocus,
-            onPointerDown: onHeadPointerDown,
-            onPointerMove: onHeadPointerMove,
-            onPointerUp: endDrag,
-            onPointerCancel: endDrag,
-            title: compact ? `${session.name} \u2014 click to expand` : "Drag to move \xB7 double-click to focus",
-            children: compact && compactStyle === "rail" ? /* @__PURE__ */ jsx2(CompactRail, { busy, onExpand: () => setCompactMode(false), session }) : compact && compactStyle === "monitor" ? /* @__PURE__ */ jsx2(CompactMonitor, { busy, onExpand: () => setCompactMode(false), session }) : /* @__PURE__ */ jsxs2(Fragment, { children: [
-              /* @__PURE__ */ jsx2(
-                "button",
+  return /* @__PURE__ */ jsxs2("div", { className: "halo-layer", ref: layerRef, children: [
+    visible2 && /* @__PURE__ */ jsxs2(
+      "div",
+      {
+        className: "halo-card",
+        "data-anim": live || dragging ? "false" : "true",
+        "data-busy": busy ? "true" : "false",
+        "data-compact": compact ? "true" : "false",
+        "data-compact-style": compact ? compactStyle : void 0,
+        "data-dock-side": compact && (compactStyle === "rail" || compactStyle === "peek") ? dockSide : void 0,
+        "data-dragging": dragging ? "true" : "false",
+        "data-flash": flash ? "true" : "false",
+        "data-tab": tab,
+        "data-narrow": effective.w < 540 ? "true" : "false",
+        ref: cardRef,
+        style: { ...cardStyle, ...tint ? { "--halo-tint": tint } : {} },
+        children: [
+          /* @__PURE__ */ jsx2("div", { className: "halo-aura" }),
+          /* @__PURE__ */ jsx2("span", { className: "halo-dragpill" }),
+          flash ? /* @__PURE__ */ jsx2("span", { className: "halo-pop-ring" }) : null,
+          /* @__PURE__ */ jsx2(
+            "div",
+            {
+              className: "halo-head",
+              onClick: onHeadClick,
+              onDoubleClick: toggleFocus,
+              onPointerDown: onHeadPointerDown,
+              onPointerMove: onHeadPointerMove,
+              onPointerUp: endDrag,
+              onPointerCancel: endDrag,
+              title: compact ? `${session.name} \u2014 click to expand` : "Drag to move \xB7 double-click to focus",
+              children: compact && (compactStyle === "rail" || compactStyle === "peek") ? /* @__PURE__ */ jsx2(
+                CompactRail,
                 {
-                  className: "halo-orb",
-                  "data-halo-no-drag": "",
-                  onClick: () => setCompactMode(!compact),
-                  title: compact ? "Expand" : "Collapse",
-                  type: "button",
-                  children: /* @__PURE__ */ jsx2(Orb, { name: session.name, profile: session.profile, size: compact ? 34 : 30 })
+                  busy,
+                  onExpand: () => setCompactMode(false),
+                  peek: compactStyle === "peek",
+                  session,
+                  side: dockSide
                 }
-              ),
-              /* @__PURE__ */ jsxs2("div", { className: "halo-id", children: [
-                /* @__PURE__ */ jsx2("span", { className: "halo-name", children: session.name }),
-                /* @__PURE__ */ jsxs2("span", { className: "halo-status", children: [
-                  /* @__PURE__ */ jsx2("i", { className: "halo-dot", "data-tone": headStatus.tone }),
-                  /* @__PURE__ */ jsx2("span", { className: "halo-status-text", children: compact ? compactText : statusText }),
-                  busy && since ? /* @__PURE__ */ jsx2(LiveElapsed, { since }) : null
+              ) : compact && compactStyle === "monitor" ? /* @__PURE__ */ jsx2(CompactMonitor, { busy, onExpand: () => setCompactMode(false), session }) : /* @__PURE__ */ jsxs2(Fragment, { children: [
+                /* @__PURE__ */ jsx2(
+                  "button",
+                  {
+                    className: "halo-orb",
+                    "data-halo-no-drag": "",
+                    onClick: () => setCompactMode(!compact),
+                    title: compact ? "Expand" : "Collapse",
+                    type: "button",
+                    children: /* @__PURE__ */ jsx2(Orb, { name: session.name, profile: session.profile, size: compact ? 34 : 30 })
+                  }
+                ),
+                /* @__PURE__ */ jsxs2("div", { className: "halo-id", children: [
+                  /* @__PURE__ */ jsx2("span", { className: "halo-name", children: session.name }),
+                  /* @__PURE__ */ jsxs2("span", { className: "halo-status", children: [
+                    /* @__PURE__ */ jsx2("i", { className: "halo-dot", "data-tone": headStatus.tone }),
+                    /* @__PURE__ */ jsx2("span", { className: "halo-status-text", children: compact ? compactText : statusText }),
+                    busy && since ? /* @__PURE__ */ jsx2(LiveElapsed, { since }) : null
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsx2("div", { className: "halo-actions", "data-halo-no-drag": "", children: compact ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+                  /* @__PURE__ */ jsx2(Wave, { active: busy, className: "halo-wave" }),
+                  busy ? /* @__PURE__ */ jsx2("button", { className: "halo-act", onClick: () => void session.stop(), title: "Stop", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "stop", size: 12 }) }) : null,
+                  /* @__PURE__ */ jsx2("button", { className: "halo-act", onClick: () => setCompactMode(false), title: "Expand", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "maximize", size: 15 }) })
+                ] }) : /* @__PURE__ */ jsxs2(Fragment, { children: [
+                  /* @__PURE__ */ jsx2(
+                    "button",
+                    {
+                      className: "halo-act",
+                      "data-on": focus ? "true" : void 0,
+                      onClick: toggleFocus,
+                      title: focus ? "Exit focus size" : "Focus size",
+                      type: "button",
+                      children: /* @__PURE__ */ jsx2(Icon, { name: focus ? "minimize" : "maximize", size: 15 })
+                    }
+                  ),
+                  /* @__PURE__ */ jsx2(
+                    "button",
+                    {
+                      className: "halo-act",
+                      onClick: () => setCompactMode(true),
+                      title: compactStyle === "monitor" ? "Collapse to mini computer" : compactStyle === "peek" ? "Collapse to peek" : compactStyle === "rail" ? "Collapse to side rail" : "Collapse to pill",
+                      type: "button",
+                      children: /* @__PURE__ */ jsx2(Icon, { name: compactStyle === "rail" || compactStyle === "peek" ? "chevron-right" : "chevron-down", size: 15 })
+                    }
+                  ),
+                  /* @__PURE__ */ jsx2(
+                    "button",
+                    {
+                      "aria-expanded": menu ? "true" : "false",
+                      "aria-haspopup": "menu",
+                      className: "halo-act",
+                      "data-on": menu ? "true" : void 0,
+                      onClick: () => setMenu((current) => !current),
+                      title: "More",
+                      type: "button",
+                      children: /* @__PURE__ */ jsx2(Icon, { name: "dots", size: 15 })
+                    }
+                  ),
+                  /* @__PURE__ */ jsx2(
+                    "button",
+                    {
+                      className: "halo-act",
+                      onClick: () => peekToEdge(dockSide),
+                      title: "Peek to edge \u2014 hover to bring it back",
+                      type: "button",
+                      children: /* @__PURE__ */ jsx2(Icon, { name: "close", size: 15 })
+                    }
+                  )
+                ] }) }),
+                menu && !compact ? /* @__PURE__ */ jsxs2("div", { className: "halo-menu", ref: menuRef, role: "menu", children: [
+                  /* @__PURE__ */ jsxs2(
+                    "button",
+                    {
+                      className: "halo-menu-item",
+                      onClick: () => {
+                        setCompactMode(true);
+                        setMenu(false);
+                      },
+                      role: "menuitem",
+                      type: "button",
+                      children: [
+                        /* @__PURE__ */ jsx2(Icon, { name: "chevron-down", size: 13 }),
+                        /* @__PURE__ */ jsx2("span", { children: "Collapse window" })
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ jsxs2(
+                    "button",
+                    {
+                      className: "halo-menu-item",
+                      onClick: () => {
+                        session.openInWorkspace();
+                        setMenu(false);
+                      },
+                      role: "menuitem",
+                      type: "button",
+                      children: [
+                        /* @__PURE__ */ jsx2(Icon, { name: "external", size: 13 }),
+                        /* @__PURE__ */ jsx2("span", { children: "Open in workspace" })
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ jsxs2(
+                    "button",
+                    {
+                      className: "halo-menu-item",
+                      onClick: () => {
+                        dockRail();
+                        setMenu(false);
+                      },
+                      role: "menuitem",
+                      type: "button",
+                      children: [
+                        /* @__PURE__ */ jsx2(Icon, { name: "chevron-right", size: 13 }),
+                        /* @__PURE__ */ jsx2("span", { children: "Dock to side rail" })
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ jsxs2(
+                    "button",
+                    {
+                      className: "halo-menu-item",
+                      onClick: () => {
+                        peekToEdge(dockSide);
+                        setMenu(false);
+                      },
+                      role: "menuitem",
+                      type: "button",
+                      children: [
+                        /* @__PURE__ */ jsx2(Icon, { name: "chevron-right", size: 13 }),
+                        /* @__PURE__ */ jsx2("span", { children: "Peek to edge" })
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ jsxs2(
+                    "button",
+                    {
+                      className: "halo-menu-item",
+                      onClick: () => {
+                        onHide();
+                        setMenu(false);
+                      },
+                      role: "menuitem",
+                      type: "button",
+                      children: [
+                        /* @__PURE__ */ jsx2(Icon, { name: "close", size: 13 }),
+                        /* @__PURE__ */ jsx2("span", { children: "Hide completely" })
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ jsx2("span", { className: "halo-menu-sep" }),
+                  /* @__PURE__ */ jsx2("span", { className: "halo-menu-label", children: "When collapsed" }),
+                  /* @__PURE__ */ jsxs2("div", { className: "halo-seg", role: "group", "aria-label": "Collapsed style", children: [
+                    /* @__PURE__ */ jsx2(
+                      "button",
+                      {
+                        "data-on": compactStyle === "monitor" ? "true" : "false",
+                        onClick: () => setCompactStyle("monitor"),
+                        type: "button",
+                        children: "Mini"
+                      }
+                    ),
+                    /* @__PURE__ */ jsx2(
+                      "button",
+                      {
+                        "data-on": compactStyle === "pill" ? "true" : "false",
+                        onClick: () => setCompactStyle("pill"),
+                        type: "button",
+                        children: "Pill"
+                      }
+                    ),
+                    /* @__PURE__ */ jsx2(
+                      "button",
+                      {
+                        "data-on": compactStyle === "rail" ? "true" : "false",
+                        onClick: () => setCompactStyle("rail"),
+                        type: "button",
+                        children: "Rail"
+                      }
+                    ),
+                    /* @__PURE__ */ jsx2(
+                      "button",
+                      {
+                        "data-on": compactStyle === "peek" ? "true" : "false",
+                        onClick: () => setCompactStyle("peek"),
+                        type: "button",
+                        children: "Peek"
+                      }
+                    )
+                  ] }),
+                  /* @__PURE__ */ jsxs2("label", { className: "halo-menu-check", children: [
+                    /* @__PURE__ */ jsx2("input", { checked: auto, onChange: (event) => setAutoMode(event.target.checked), type: "checkbox" }),
+                    /* @__PURE__ */ jsx2("span", { children: "Pop out for screen tools" })
+                  ] }),
+                  /* @__PURE__ */ jsxs2("label", { className: "halo-menu-check", children: [
+                    /* @__PURE__ */ jsx2("input", { checked: snap, onChange: (event) => setSnapMode(event.target.checked), type: "checkbox" }),
+                    /* @__PURE__ */ jsx2("span", { children: "Snap to edges" })
+                  ] }),
+                  /* @__PURE__ */ jsxs2("span", { className: "halo-menu-stamp", children: [
+                    BUILD,
+                    " \xB7 ",
+                    session.name
+                  ] })
+                ] }) : null
+              ] })
+            }
+          ),
+          busy ? /* @__PURE__ */ jsx2("div", { className: "halo-sweep" }) : null,
+          !compact ? /* @__PURE__ */ jsxs2("div", { className: "halo-tabs", role: "tablist", children: [
+            TABS.map((item) => /* @__PURE__ */ jsxs2(
+              "button",
+              {
+                "aria-selected": tab === item.id,
+                className: "halo-tab",
+                "data-on": tab === item.id ? "true" : "false",
+                onClick: () => selectTab(item.id),
+                role: "tab",
+                type: "button",
+                children: [
+                  /* @__PURE__ */ jsx2(Icon, { name: item.icon, size: 12 }),
+                  /* @__PURE__ */ jsx2("span", { children: item.label }),
+                  item.id === "screen" && tab !== "screen" && screenPhaseValue === "live" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "live" }) : null,
+                  item.id === "screen" && tab !== "screen" && screenPhaseValue === "waking" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "wake" }) : null,
+                  item.id === "console" && consoleFeed.unread > 0 && tab !== "console" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "unread" }) : null
+                ]
+              },
+              item.id
+            )),
+            /* @__PURE__ */ jsx2("span", { className: "halo-tabs-spacer" })
+          ] }) : null,
+          /* @__PURE__ */ jsxs2("div", { className: "halo-body", "data-tab": tab, children: [
+            tab === "chat" ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+              session.loading && !hasThread ? /* @__PURE__ */ jsxs2("div", { className: "halo-skeleton", style: { padding: "14px 16px" }, children: [
+                /* @__PURE__ */ jsx2("i", {}),
+                /* @__PURE__ */ jsx2("i", {}),
+                /* @__PURE__ */ jsx2("i", {}),
+                /* @__PURE__ */ jsx2("i", {})
+              ] }) : !hasThread ? /* @__PURE__ */ jsx2(Empty, { name: session.name, onChip: useChip, profile: session.profile }) : /* @__PURE__ */ jsxs2("div", { className: "halo-scroll", onScroll, ref: scrollRef, children: [
+                session.trimmed ? /* @__PURE__ */ jsx2("div", { className: "halo-early", children: "Earlier messages not shown" }) : null,
+                /* @__PURE__ */ jsxs2("div", { className: "halo-thread", children: [
+                  session.messages.map((message) => /* @__PURE__ */ jsx2(Message, { message }, message.key)),
+                  busy && session.activity?.kind !== "tool" && !(last && last.role === "assistant" && last.streaming && last.text) ? /* @__PURE__ */ jsx2(Thinking, { label: "Thinking" }) : null
                 ] })
               ] }),
-              /* @__PURE__ */ jsx2("div", { className: "halo-actions", "data-halo-no-drag": "", children: compact ? /* @__PURE__ */ jsxs2(Fragment, { children: [
-                /* @__PURE__ */ jsx2(Wave, { active: busy, className: "halo-wave" }),
-                busy ? /* @__PURE__ */ jsx2("button", { className: "halo-act", onClick: () => void session.stop(), title: "Stop", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "stop", size: 12 }) }) : null,
-                /* @__PURE__ */ jsx2("button", { className: "halo-act", onClick: () => setCompactMode(false), title: "Expand", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "maximize", size: 15 }) })
-              ] }) : /* @__PURE__ */ jsxs2(Fragment, { children: [
-                /* @__PURE__ */ jsx2(
-                  "button",
-                  {
-                    className: "halo-act",
-                    "data-on": focus ? "true" : void 0,
-                    onClick: toggleFocus,
-                    title: focus ? "Exit focus size" : "Focus size",
-                    type: "button",
-                    children: /* @__PURE__ */ jsx2(Icon, { name: focus ? "minimize" : "maximize", size: 15 })
-                  }
-                ),
-                /* @__PURE__ */ jsx2(
-                  "button",
-                  {
-                    className: "halo-act",
-                    onClick: () => setCompactMode(true),
-                    title: compactStyle === "monitor" ? "Collapse to mini computer" : compactStyle === "rail" ? "Collapse to side rail" : "Collapse to pill",
-                    type: "button",
-                    children: /* @__PURE__ */ jsx2(Icon, { name: compactStyle === "rail" ? "chevron-right" : "chevron-down", size: 15 })
-                  }
-                ),
-                /* @__PURE__ */ jsx2(
-                  "button",
-                  {
-                    "aria-expanded": menu ? "true" : "false",
-                    "aria-haspopup": "menu",
-                    className: "halo-act",
-                    "data-on": menu ? "true" : void 0,
-                    onClick: () => setMenu((current) => !current),
-                    title: "More",
-                    type: "button",
-                    children: /* @__PURE__ */ jsx2(Icon, { name: "dots", size: 15 })
-                  }
-                ),
-                /* @__PURE__ */ jsx2("button", { className: "halo-act", "data-danger": "true", onClick: onHide, title: "Hide the window", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "close", size: 15 }) })
-              ] }) }),
-              menu && !compact ? /* @__PURE__ */ jsxs2("div", { className: "halo-menu", ref: menuRef, role: "menu", children: [
-                /* @__PURE__ */ jsxs2(
-                  "button",
-                  {
-                    className: "halo-menu-item",
-                    onClick: () => {
-                      setCompactMode(true);
-                      setMenu(false);
-                    },
-                    role: "menuitem",
-                    type: "button",
-                    children: [
-                      /* @__PURE__ */ jsx2(Icon, { name: "chevron-down", size: 13 }),
-                      /* @__PURE__ */ jsx2("span", { children: "Collapse window" })
-                    ]
-                  }
-                ),
-                /* @__PURE__ */ jsxs2(
-                  "button",
-                  {
-                    className: "halo-menu-item",
-                    onClick: () => {
-                      session.openInWorkspace();
-                      setMenu(false);
-                    },
-                    role: "menuitem",
-                    type: "button",
-                    children: [
-                      /* @__PURE__ */ jsx2(Icon, { name: "external", size: 13 }),
-                      /* @__PURE__ */ jsx2("span", { children: "Open in workspace" })
-                    ]
-                  }
-                ),
-                /* @__PURE__ */ jsxs2(
-                  "button",
-                  {
-                    className: "halo-menu-item",
-                    onClick: () => {
-                      dockRail();
-                      setMenu(false);
-                    },
-                    role: "menuitem",
-                    type: "button",
-                    children: [
-                      /* @__PURE__ */ jsx2(Icon, { name: "chevron-right", size: 13 }),
-                      /* @__PURE__ */ jsx2("span", { children: "Dock to side rail" })
-                    ]
-                  }
-                ),
-                /* @__PURE__ */ jsx2("span", { className: "halo-menu-sep" }),
-                /* @__PURE__ */ jsx2("span", { className: "halo-menu-label", children: "When collapsed" }),
-                /* @__PURE__ */ jsxs2("div", { className: "halo-seg", role: "group", "aria-label": "Collapsed style", children: [
+              session.todos.length && busy ? /* @__PURE__ */ jsx2(PlanStrip, { todos: session.todos }) : null,
+              session.error ? /* @__PURE__ */ jsxs2("div", { className: "halo-error", children: [
+                /* @__PURE__ */ jsx2(Icon, { name: "alert", size: 12, style: { marginTop: 1, flex: "none" } }),
+                /* @__PURE__ */ jsx2("span", { children: session.error })
+              ] }) : null,
+              session.historyError && !hasThread ? /* @__PURE__ */ jsx2("div", { className: "halo-note", children: "History is not available for this chat \u2014 live messages still arrive here." }) : null,
+              /* @__PURE__ */ jsxs2("div", { className: "halo-composer", children: [
+                /* @__PURE__ */ jsxs2("div", { className: "halo-well", children: [
                   /* @__PURE__ */ jsx2(
-                    "button",
+                    "textarea",
                     {
-                      "data-on": compactStyle === "monitor" ? "true" : "false",
-                      onClick: () => setCompactStyle("monitor"),
-                      type: "button",
-                      children: "Mini"
+                      "aria-label": `Message ${session.name}`,
+                      className: "halo-input",
+                      onChange: (event) => {
+                        setValue(event.target.value);
+                        grow();
+                      },
+                      onKeyDown,
+                      placeholder: `Message ${session.name}\u2026`,
+                      ref: inputRef,
+                      rows: 1,
+                      spellCheck: true,
+                      value
                     }
                   ),
                   /* @__PURE__ */ jsx2(
                     "button",
                     {
-                      "data-on": compactStyle === "pill" ? "true" : "false",
-                      onClick: () => setCompactStyle("pill"),
+                      className: "halo-send",
+                      disabled: !value.trim(),
+                      onClick: () => void submit(),
+                      title: "Send",
                       type: "button",
-                      children: "Pill"
-                    }
-                  ),
-                  /* @__PURE__ */ jsx2(
-                    "button",
-                    {
-                      "data-on": compactStyle === "rail" ? "true" : "false",
-                      onClick: () => setCompactStyle("rail"),
-                      type: "button",
-                      children: "Rail"
+                      children: /* @__PURE__ */ jsx2(Icon, { name: "arrow-up", size: 14 })
                     }
                   )
                 ] }),
-                /* @__PURE__ */ jsxs2("label", { className: "halo-menu-check", children: [
-                  /* @__PURE__ */ jsx2("input", { checked: auto, onChange: (event) => setAutoMode(event.target.checked), type: "checkbox" }),
-                  /* @__PURE__ */ jsx2("span", { children: "Pop out for screen tools" })
-                ] }),
-                /* @__PURE__ */ jsxs2("label", { className: "halo-menu-check", children: [
-                  /* @__PURE__ */ jsx2("input", { checked: snap, onChange: (event) => setSnapMode(event.target.checked), type: "checkbox" }),
-                  /* @__PURE__ */ jsx2("span", { children: "Snap to edges" })
-                ] }),
-                /* @__PURE__ */ jsxs2("span", { className: "halo-menu-stamp", children: [
-                  BUILD,
-                  " \xB7 ",
-                  session.name
+                /* @__PURE__ */ jsxs2("div", { className: "halo-meta", children: [
+                  /* @__PURE__ */ jsx2("span", { className: "halo-model", children: model ? /* @__PURE__ */ jsx2(Fragment, { children: /* @__PURE__ */ jsx2("b", { children: model }) }) : /* @__PURE__ */ jsx2("b", { children: "ready" }) }),
+                  /* @__PURE__ */ jsxs2("span", { className: "halo-meter", "data-hot": contextPercent !== null && contextPercent >= 80 ? "true" : "false", children: [
+                    busy ? /* @__PURE__ */ jsxs2("button", { className: "halo-stop", onClick: () => void session.stop(), type: "button", children: [
+                      /* @__PURE__ */ jsx2(Icon, { name: "stop", size: 8 }),
+                      "Stop"
+                    ] }) : null,
+                    contextPercent !== null && contextPercent > 0 ? /* @__PURE__ */ jsxs2("span", { title: "Context window used", children: [
+                      Math.round(contextPercent),
+                      "% context"
+                    ] }) : null
+                  ] })
                 ] })
-              ] }) : null
-            ] })
-          }
-        ),
-        busy ? /* @__PURE__ */ jsx2("div", { className: "halo-sweep" }) : null,
-        !compact ? /* @__PURE__ */ jsxs2("div", { className: "halo-tabs", role: "tablist", children: [
-          TABS.map((item) => /* @__PURE__ */ jsxs2(
-            "button",
+              ] })
+            ] }) : tab === "screen" ? /* @__PURE__ */ jsx2(
+              ScreenPanel,
+              {
+                active: !pageHidden,
+                auto,
+                connectionId: session.connectionId,
+                fixture: screenFixture,
+                onAuto: setAutoMode,
+                onRetry: () => setRetryKey((key) => key + 1),
+                profile: session.profile,
+                retryKey,
+                session
+              }
+            ) : tab === "console" ? /* @__PURE__ */ jsx2(ConsolePanel, { feed: consoleFeed, session }) : null,
+            docsReady ? /* @__PURE__ */ jsx2("div", { className: "halo-pane halo-docs-pane", "data-active": tab === "docs" ? "true" : "false", hidden: tab !== "docs", children: /* @__PURE__ */ jsx2(DocsPanel, { onPreview: () => selectTab("preview"), session }) }) : null,
+            previewReady ? /* @__PURE__ */ jsx2("div", { className: "halo-pane halo-preview-pane", "data-active": tab === "preview" ? "true" : "false", hidden: tab !== "preview", children: /* @__PURE__ */ jsx2(PreviewPanel, { active: tab === "preview", initial: preview, session }) }) : null
+          ] }),
+          !compact ? ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((edge) => /* @__PURE__ */ jsx2(
+            "span",
             {
-              "aria-selected": tab === item.id,
-              className: "halo-tab",
-              "data-on": tab === item.id ? "true" : "false",
-              onClick: () => selectTab(item.id),
-              role: "tab",
-              type: "button",
-              children: [
-                /* @__PURE__ */ jsx2(Icon, { name: item.icon, size: 12 }),
-                /* @__PURE__ */ jsx2("span", { children: item.label }),
-                item.id === "screen" && tab !== "screen" && screenPhaseValue === "live" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "live" }) : null,
-                item.id === "screen" && tab !== "screen" && screenPhaseValue === "waking" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "wake" }) : null,
-                item.id === "console" && consoleFeed.unread > 0 && tab !== "console" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "unread" }) : null
-              ]
+              className: "halo-grip",
+              "data-edge": edge,
+              onPointerDown: startResize(edge),
+              onPointerMove: onResizeMove,
+              onPointerUp: endResize,
+              onPointerCancel: endResize
             },
-            item.id
-          )),
-          /* @__PURE__ */ jsx2("span", { className: "halo-tabs-spacer" })
-        ] }) : null,
-        /* @__PURE__ */ jsxs2("div", { className: "halo-body", "data-tab": tab, children: [
-          tab === "chat" ? /* @__PURE__ */ jsxs2(Fragment, { children: [
-            session.loading && !hasThread ? /* @__PURE__ */ jsxs2("div", { className: "halo-skeleton", style: { padding: "14px 16px" }, children: [
-              /* @__PURE__ */ jsx2("i", {}),
-              /* @__PURE__ */ jsx2("i", {}),
-              /* @__PURE__ */ jsx2("i", {}),
-              /* @__PURE__ */ jsx2("i", {})
-            ] }) : !hasThread ? /* @__PURE__ */ jsx2(Empty, { name: session.name, onChip: useChip, profile: session.profile }) : /* @__PURE__ */ jsxs2("div", { className: "halo-scroll", onScroll, ref: scrollRef, children: [
-              session.trimmed ? /* @__PURE__ */ jsx2("div", { className: "halo-early", children: "Earlier messages not shown" }) : null,
-              /* @__PURE__ */ jsxs2("div", { className: "halo-thread", children: [
-                session.messages.map((message) => /* @__PURE__ */ jsx2(Message, { message }, message.key)),
-                busy && session.activity?.kind !== "tool" && !(last && last.role === "assistant" && last.streaming && last.text) ? /* @__PURE__ */ jsx2(Thinking, { label: "Thinking" }) : null
-              ] })
-            ] }),
-            session.todos.length && busy ? /* @__PURE__ */ jsx2(PlanStrip, { todos: session.todos }) : null,
-            session.error ? /* @__PURE__ */ jsxs2("div", { className: "halo-error", children: [
-              /* @__PURE__ */ jsx2(Icon, { name: "alert", size: 12, style: { marginTop: 1, flex: "none" } }),
-              /* @__PURE__ */ jsx2("span", { children: session.error })
-            ] }) : null,
-            session.historyError && !hasThread ? /* @__PURE__ */ jsx2("div", { className: "halo-note", children: "History is not available for this chat \u2014 live messages still arrive here." }) : null,
-            /* @__PURE__ */ jsxs2("div", { className: "halo-composer", children: [
-              /* @__PURE__ */ jsxs2("div", { className: "halo-well", children: [
-                /* @__PURE__ */ jsx2(
-                  "textarea",
-                  {
-                    "aria-label": `Message ${session.name}`,
-                    className: "halo-input",
-                    onChange: (event) => {
-                      setValue(event.target.value);
-                      grow();
-                    },
-                    onKeyDown,
-                    placeholder: `Message ${session.name}\u2026`,
-                    ref: inputRef,
-                    rows: 1,
-                    spellCheck: true,
-                    value
-                  }
-                ),
-                /* @__PURE__ */ jsx2(
-                  "button",
-                  {
-                    className: "halo-send",
-                    disabled: !value.trim(),
-                    onClick: () => void submit(),
-                    title: "Send",
-                    type: "button",
-                    children: /* @__PURE__ */ jsx2(Icon, { name: "arrow-up", size: 14 })
-                  }
-                )
-              ] }),
-              /* @__PURE__ */ jsxs2("div", { className: "halo-meta", children: [
-                /* @__PURE__ */ jsx2("span", { className: "halo-model", children: model ? /* @__PURE__ */ jsx2(Fragment, { children: /* @__PURE__ */ jsx2("b", { children: model }) }) : /* @__PURE__ */ jsx2("b", { children: "ready" }) }),
-                /* @__PURE__ */ jsxs2("span", { className: "halo-meter", "data-hot": contextPercent !== null && contextPercent >= 80 ? "true" : "false", children: [
-                  busy ? /* @__PURE__ */ jsxs2("button", { className: "halo-stop", onClick: () => void session.stop(), type: "button", children: [
-                    /* @__PURE__ */ jsx2(Icon, { name: "stop", size: 8 }),
-                    "Stop"
-                  ] }) : null,
-                  contextPercent !== null && contextPercent > 0 ? /* @__PURE__ */ jsxs2("span", { title: "Context window used", children: [
-                    Math.round(contextPercent),
-                    "% context"
-                  ] }) : null
-                ] })
-              ] })
-            ] })
-          ] }) : tab === "screen" ? /* @__PURE__ */ jsx2(
-            ScreenPanel,
-            {
-              active: !pageHidden,
-              auto,
-              connectionId: session.connectionId,
-              fixture: screenFixture,
-              onAuto: setAutoMode,
-              onRetry: () => setRetryKey((key) => key + 1),
-              profile: session.profile,
-              retryKey,
-              session
-            }
-          ) : tab === "console" ? /* @__PURE__ */ jsx2(ConsolePanel, { feed: consoleFeed, session }) : null,
-          docsReady ? /* @__PURE__ */ jsx2("div", { className: "halo-pane halo-docs-pane", "data-active": tab === "docs" ? "true" : "false", hidden: tab !== "docs", children: /* @__PURE__ */ jsx2(DocsPanel, { onPreview: () => selectTab("preview"), session }) }) : null,
-          previewReady ? /* @__PURE__ */ jsx2("div", { className: "halo-pane halo-preview-pane", "data-active": tab === "preview" ? "true" : "false", hidden: tab !== "preview", children: /* @__PURE__ */ jsx2(PreviewPanel, { active: tab === "preview", initial: preview, session }) }) : null
-        ] }),
-        !compact ? ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((edge) => /* @__PURE__ */ jsx2(
-          "span",
-          {
-            className: "halo-grip",
-            "data-edge": edge,
-            onPointerDown: startResize(edge),
-            onPointerMove: onResizeMove,
-            onPointerUp: endResize,
-            onPointerCancel: endResize
-          },
-          edge
-        )) : null
-      ]
-    }
-  ) });
+            edge
+          )) : null
+        ]
+      }
+    ),
+    dockHint ? /* @__PURE__ */ jsx2("span", { "aria-hidden": "true", className: "halo-dock-hint", "data-side": dockHint }) : null
+  ] });
 }
 function LiveHalo({ onHide, defaultTab, preview }) {
   const session = useBotSession();
@@ -2834,6 +2924,9 @@ var CSS = String.raw`
 }
 
 .halo-layer {
+  --halo-tint: var(--dt-primary, var(--dt-primary-solid, var(--ui-accent, #5b8aff)));
+  --halo-ink: var(--dt-foreground, var(--ui-text-primary, #ededed));
+  --halo-surface: var(--dt-card, var(--ui-bg-elevated, #1b1b1e));
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -3918,9 +4011,9 @@ var CSS = String.raw`
 
 /* Docked rail: just the bot, its state, and a way back. */
 .halo-rail { gap: 9px; padding: 12px 6px 8px; }
-.halo-rail-name { max-width: 52px; font-size: 9.75px; }
+.halo-rail-name { max-width: 52px; font-size: 10px; }
 .halo-rail-state { margin-top: 0; gap: 4px; }
-.halo-rail-state span { text-transform: none; font-family: var(--dt-font-sans, inherit); font-size: 8px; letter-spacing: .01em; color: var(--halo-ink-2); }
+.halo-rail-state span { text-transform: none; font-family: var(--dt-font-sans, inherit); font-size: 8.5px; letter-spacing: .01em; color: var(--halo-ink-2); }
 .halo-rail-open { width: 22px; height: 22px; }
 .halo-grip[data-edge="se"]::after { opacity: .38; }
 .halo-card:hover .halo-grip[data-edge="se"]::after { opacity: .7; }
@@ -3935,12 +4028,149 @@ var CSS = String.raw`
 .halo-card[data-compact-style="rail"] { border-left: 2px solid color-mix(in oklab, var(--halo-tint) 26%, transparent); }
 .halo-seg button[data-on="true"] { background: color-mix(in oklab, var(--halo-tint) 10%, transparent); color: var(--halo-ink); }
 
+
+/* ── edge peek + drag-to-dock ───────────────────────────────────────────── */
+.halo-card[data-compact-style="peek"] {
+  border-left: 2px solid color-mix(in oklab, var(--halo-tint) 30%, transparent);
+  transform: translateX(calc(100% - 22px));
+  transition: transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease;
+}
+.halo-card[data-compact-style="peek"][data-dock-side="left"] {
+  border-left: 0;
+  border-right: 2px solid color-mix(in oklab, var(--halo-tint) 30%, transparent);
+  border-radius: 0 12px 12px 0;
+  transform: translateX(calc(-100% + 22px));
+}
+.halo-card[data-compact-style="peek"]:hover,
+.halo-card[data-compact-style="peek"]:focus-within {
+  transform: translateX(0);
+}
+.halo-card[data-compact-style="rail"][data-dock-side="left"] {
+  border-left: 1px solid var(--halo-line);
+  border-right: 2px solid color-mix(in oklab, var(--halo-tint) 26%, transparent);
+  border-radius: 0 12px 12px 0;
+}
+.halo-peek-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  width: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.halo-card[data-dock-side="left"] .halo-peek-grip { left: auto; right: 0; }
+.halo-peek-grip::before {
+  content: "";
+  width: 2px;
+  height: 8px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--halo-tint) 62%, transparent);
+}
+.halo-peek-avatar { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1px color-mix(in oklab, var(--halo-ink) 12%, transparent); }
+.halo-peek-avatar > * { width: 100%; height: 100%; }
+.halo-peek-grip i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.halo-peek-grip i[data-tone="busy"] {
+  background: var(--halo-tint);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--halo-tint) 15%, transparent);
+  animation: halo-pulse 1.7s ease-in-out infinite;
+}
+.halo-peek-grip i[data-tone="idle"] { background: var(--ui-green, #0f6d4a); }
+.halo-peek-arrow { color: var(--halo-ink-4); }
+.halo-card[data-compact-style="peek"]:hover .halo-peek-grip,
+.halo-card[data-compact-style="peek"]:focus-within .halo-peek-grip { opacity: 0; }
+
+.halo-dock-hint {
+  position: absolute;
+  top: 18%;
+  bottom: 18%;
+  width: 14px;
+  z-index: 20;
+  border: 1px solid color-mix(in oklab, var(--halo-tint) 65%, transparent);
+  border-radius: 8px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--halo-tint) 78%, transparent), color-mix(in oklab, var(--halo-tint) 48%, transparent));
+  box-shadow: 0 0 32px color-mix(in oklab, var(--halo-tint) 50%, transparent), inset 0 1px 0 rgba(255,255,255,.35);
+  pointer-events: none;
+  animation: halo-dock-pulse 1.15s ease-in-out infinite;
+}
+.halo-dock-hint::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-top: 2px solid #fff;
+  border-right: 2px solid #fff;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.halo-dock-hint[data-side="left"]::before { transform: translate(-50%, -50%) rotate(-135deg); }
+.halo-dock-hint::after {
+  content: "DOCK";
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--halo-tint);
+  color: var(--dt-primary-solid-foreground, #fff);
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.halo-dock-hint[data-side="right"] { right: 0; }
+.halo-dock-hint[data-side="left"] { left: 0; }
+@keyframes halo-dock-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .halo-card[data-compact-style="peek"] { transition: none !important; }
+  .halo-dock-hint { animation: none !important; opacity: 1; }
+}
 
 
 
 
 
+
+
+
+/* Peek at rest shows only the avatar + live dot; sliding out reveals the rail. */
+.halo-card[data-compact-style="peek"] .halo-rail-orb,
+.halo-card[data-compact-style="peek"] .halo-rail-name,
+.halo-card[data-compact-style="peek"] .halo-rail-state,
+.halo-card[data-compact-style="peek"] .halo-rail-open {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.halo-card[data-compact-style="peek"]:hover .halo-rail-orb,
+.halo-card[data-compact-style="peek"]:hover .halo-rail-name,
+.halo-card[data-compact-style="peek"]:hover .halo-rail-state,
+.halo-card[data-compact-style="peek"]:hover .halo-rail-open,
+.halo-card[data-compact-style="peek"]:focus-within .halo-rail-orb,
+.halo-card[data-compact-style="peek"]:focus-within .halo-rail-name,
+.halo-card[data-compact-style="peek"]:focus-within .halo-rail-state,
+.halo-card[data-compact-style="peek"]:focus-within .halo-rail-open {
+  opacity: 1;
+}
+.halo-card[data-compact-style="peek"] .halo-peek-grip { opacity: 1; }
+.halo-card[data-compact-style="peek"]:hover .halo-peek-grip,
+.halo-card[data-compact-style="peek"]:focus-within .halo-peek-grip { opacity: 0; }
+.halo-peek-grip i { width: 6px; height: 6px; box-shadow: 0 0 0 2px var(--halo-surface); }
+
+@media (prefers-reduced-motion: reduce) {
 
   .halo-card, .halo-msg, .halo-pop-ring, .halo-body[data-tab] > * { animation: none !important; }
   .halo-card[data-anim="true"] { transition: none !important; }

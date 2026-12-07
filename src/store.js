@@ -13,6 +13,7 @@ export const DEFAULTS = {
   bottom: 44,
   compact: false,
   compactStyle: 'monitor',
+  dockSide: 'right',
   snap: true
 }
 
@@ -44,7 +45,11 @@ export function loadLayout() {
     right: finite(raw.right, DEFAULTS.right),
     bottom: finite(raw.bottom, DEFAULTS.bottom),
     compact: raw.compact === true,
-    compactStyle: raw.compactStyle === 'pill' || raw.compactStyle === 'rail' ? raw.compactStyle : 'monitor',
+    compactStyle:
+      raw.compactStyle === 'pill' || raw.compactStyle === 'rail' || raw.compactStyle === 'peek'
+        ? raw.compactStyle
+        : 'monitor',
+    dockSide: raw.dockSide === 'left' ? 'left' : 'right',
     snap: raw.snap !== false
   }
 }

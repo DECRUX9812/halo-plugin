@@ -95,6 +95,69 @@ await page.waitForTimeout(350)
 const popped = await rect()
 assert('rail pops back to the previous size', popped.w === beforeDock.w && popped.h === beforeDock.h, `${popped.w}x${popped.h} vs ${beforeDock.w}x${beforeDock.h}`)
 
+// fling the window at the right edge; it must dock as a 16 px peek, not stop at the margin
+await page.mouse.move(popped.x + 120, popped.y + 26)
+await page.mouse.down()
+await page.mouse.move(1430, popped.y + 26, { steps: 12 })
+await page.waitForTimeout(80)
+const hint = await page.evaluate(() => document.querySelector('.halo-dock-hint')?.dataset.side || null)
+await page.mouse.up()
+await page.waitForTimeout(420)
+const peek = await page.evaluate(() => {
+  const card = document.querySelector('.halo-card')
+  const rect = card?.getBoundingClientRect()
+  return {
+    style: card?.dataset.compactStyle,
+    side: card?.dataset.dockSide,
+    x: rect ? Math.round(rect.x) : null,
+    y: rect ? Math.round(rect.y) : null,
+    w: rect ? Math.round(rect.width) : null,
+    transform: card ? getComputedStyle(card).transform : null
+  }
+})
+assert('dragging at the edge shows the dock hint', hint === 'right', String(hint))
+assert('drag to the right edge docks as a peek', peek.style === 'peek' && peek.side === 'right', JSON.stringify(peek))
+assert('peek leaves a 22 px handle at the edge', peek.x === 1418 && peek.w === 64 && peek.transform !== 'none', JSON.stringify(peek))
+
+// hovering the handle slides it out
+await page.mouse.move(1430, peek.y + 40)
+await page.waitForTimeout(300)
+const peeked = await page.evaluate(() => {
+  const rect = document.querySelector('.halo-card')?.getBoundingClientRect()
+  return rect ? { x: Math.round(rect.x), w: Math.round(rect.width) } : null
+})
+assert('hovering the peek slides the rail out', peeked?.x === 1376 && peeked?.w === 64, JSON.stringify(peeked))
+
+await page.click('.halo-rail')
+await page.waitForTimeout(350)
+const peekExpanded = await rect()
+assert('clicking the peek opens the window', peekExpanded.w === beforeDock.w && peekExpanded.h === beforeDock.h, `${peekExpanded.w}x${peekExpanded.h}`)
+
+// the same gesture must work on the left edge
+await page.mouse.move(peekExpanded.x + 120, peekExpanded.y + 26)
+await page.mouse.down()
+await page.mouse.move(10, peekExpanded.y + 26, { steps: 12 })
+await page.waitForTimeout(80)
+const leftHint = await page.evaluate(() => document.querySelector('.halo-dock-hint')?.dataset.side || null)
+await page.mouse.up()
+await page.waitForTimeout(420)
+const leftPeek = await page.evaluate(() => {
+  const card = document.querySelector('.halo-card')
+  const rect = card?.getBoundingClientRect()
+  return { style: card?.dataset.compactStyle, side: card?.dataset.dockSide, x: rect ? Math.round(rect.x) : null, y: rect ? Math.round(rect.y) : null, w: rect ? Math.round(rect.width) : null }
+})
+assert('left-edge drag shows the left hint', leftHint === 'left', String(leftHint))
+assert('left-edge drag docks left', leftPeek.style === 'peek' && leftPeek.side === 'left' && leftPeek.x === -42, JSON.stringify(leftPeek))
+await page.mouse.move(10, leftPeek.y + 40)
+await page.waitForTimeout(300)
+const leftOut = await page.evaluate(() => {
+  const rect = document.querySelector('.halo-card')?.getBoundingClientRect()
+  return rect ? { x: Math.round(rect.x), w: Math.round(rect.width) } : null
+})
+assert('left peek slides out on hover', leftOut?.x === 0 && leftOut?.w === 64, JSON.stringify(leftOut))
+await page.click('.halo-rail')
+await page.waitForTimeout(350)
+
 // send
 await page.fill('.halo-input', 'Is this thing on?')
 await page.click('.halo-send')
