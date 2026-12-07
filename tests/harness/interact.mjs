@@ -52,10 +52,10 @@ assert('SE resize changes size', resized.w === dragged.w - 60 && resized.h === d
 assert('SE resize keeps the same origin', resized.x === dragged.x && resized.y === dragged.y, `${resized.x},${resized.y}`)
 
 // collapse
-await page.click('.halo-card .halo-actions .halo-act[title="Collapse"]')
+await page.click('.halo-card .halo-orb[title="Collapse"]')
 await page.waitForTimeout(300)
 const compact = await rect()
-assert('collapse shrinks to the pill', compact.h === 66, `h=${compact.h}`)
+assert('collapse becomes the mini computer', compact.w === 196 && compact.h === 168, `${compact.w}x${compact.h}`)
 assert('body hidden while compact', await page.evaluate(() => getComputedStyle(document.querySelector('.halo-body')).display === 'none'))
 
 // dragging the pill moves it without expanding
@@ -66,10 +66,10 @@ await page.mouse.up()
 await page.waitForTimeout(160)
 const compactDragged = await rect()
 assert('compact drag moves the pill', compactDragged.x === compact.x - 50 && compactDragged.y === compact.y - 30, `${JSON.stringify(compact)} -> ${JSON.stringify(compactDragged)}`)
-assert('compact drag does not expand', compactDragged.h === 66, `h=${compactDragged.h}`)
+assert('compact drag does not expand', compactDragged.w === 196 && compactDragged.h === 168, `${compactDragged.w}x${compactDragged.h}`)
 
 // expand by clicking the card
-await page.click('.halo-card .halo-id')
+await page.click('.halo-monitor-screen')
 await page.waitForTimeout(300)
 const expanded = await rect()
 assert('expand restores the size', expanded.h === resized.h, `h=${expanded.h} vs ${resized.h}`)
@@ -81,6 +81,19 @@ const focused = await rect()
 assert('focus grows beyond normal', focused.w > expanded.w && focused.h > expanded.h, `${JSON.stringify(expanded)} -> ${JSON.stringify(focused)}`)
 await page.click('.halo-card .halo-act[title="Exit focus size"]')
 await page.waitForTimeout(300)
+const beforeDock = await rect()
+
+// dock to the side rail and pop back out
+await page.click('.halo-act[title="More"]')
+await page.waitForTimeout(160)
+await page.click('.halo-menu-item:has-text("Dock to side rail")')
+await page.waitForTimeout(350)
+const rail = await rect()
+assert('dock becomes the 64 x 148 side rail', rail.w === 64 && rail.h === 148 && rail.x + rail.w === 1440, JSON.stringify(rail))
+await page.click('.halo-rail')
+await page.waitForTimeout(350)
+const popped = await rect()
+assert('rail pops back to the previous size', popped.w === beforeDock.w && popped.h === beforeDock.h, `${popped.w}x${popped.h} vs ${beforeDock.w}x${beforeDock.h}`)
 
 // send
 await page.fill('.halo-input', 'Is this thing on?')

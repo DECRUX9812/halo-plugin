@@ -329,6 +329,8 @@ function mountLive() {
   createRoot(document.getElementById('halo-root')).render(<LiveHarness />)
 }
 
+window.__HALO_COUNTS__ = window.__HALO_COUNTS__ || {}
+
 if (params.get('live') === '1') {
   mountLive()
 } else {

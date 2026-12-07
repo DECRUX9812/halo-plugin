@@ -18,9 +18,9 @@ import { bindAutoScreen } from './auto.js'
 import { setPluginContext } from './session.js'
 import { bindStore, loadHidden, saveHidden } from './store.js'
 import { installStyles } from './styles.js'
+import { BUILD } from './version.js'
 
 const ID = 'halo'
-const BUILD = 'v2.0.0'
 const PANES_AREA = SDK.PANES_AREA || 'panes'
 const PALETTE_AREA = SDK.PALETTE_AREA || 'palette'
 

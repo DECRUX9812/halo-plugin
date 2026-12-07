@@ -84,7 +84,7 @@ const consoleView = await page.evaluate(() => ({
 }))
 assert('Console tab shows streamed terminal lines', consoleView.lines >= 8 && consoleView.proc >= 2, JSON.stringify(consoleView))
 
-await page.click('.halo-tab:nth-child(4)')
+await page.click('.halo-tab:nth-child(5)')
 await page.waitForTimeout(900)
 const preview = await page.evaluate(() => ({
   tab: document.querySelector('.halo-tab[data-on="true"]')?.innerText,
@@ -100,11 +100,11 @@ await page.waitForTimeout(650)
 const focused = await box()
 assert('focus makes the screen landscape and large', focused.card?.w === 1120 && focused.card?.h === 828 && focused.stage?.w > 1000, JSON.stringify(focused.card))
 
-await page.click('.halo-act[title="Collapse"]')
+await page.click('.halo-orb[title="Collapse"]')
 await page.waitForTimeout(600)
-const pill = await box()
-assert('collapse is a 380 × 66 working pill', pill.card?.w === 380 && pill.card?.h === 66, JSON.stringify(pill.card))
-assert('the pill names the live screen', pill.text.includes('Screen · live'), pill.text.replace(/\n/g, ' / ').slice(0, 80))
+const mini = await box()
+assert('collapse is the 196 × 168 mini computer', mini.card?.w === 196 && mini.card?.h === 168, JSON.stringify(mini.card))
+assert('the mini computer keeps the bot status', mini.text.includes('Screen') || mini.text.includes('Working'), mini.text.replace(/\n/g, ' / ').slice(0, 80))
 
 assert('no page errors', errors.length === 0, errors.slice(0, 2).join(' | '))
 

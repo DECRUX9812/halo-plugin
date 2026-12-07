@@ -80,11 +80,11 @@ for (const item of matrix) {
   await page.goto(`${base}/index.html?state=working&theme=dark&chrome=0`, { waitUntil: 'networkidle' })
   await page.waitForSelector('.halo-card')
   await page.waitForTimeout(350)
-  await page.click('.halo-act[title="Collapse"]')
+  await page.click('.halo-orb[title="Collapse"]')
   await page.waitForTimeout(320)
   await page.screenshot({ path: path.join(shots, 'compact-dark.png') })
 
-  await page.click('.halo-id')
+  await page.click('.halo-monitor-screen')
   await page.waitForTimeout(320)
   await page.click('.halo-act[title="Focus size"]')
   await page.waitForTimeout(360)
@@ -112,7 +112,7 @@ for (const item of matrix) {
   await pill.goto(`${base}/index.html?state=working&tab=screen&theme=dark&chrome=0`, { waitUntil: 'networkidle' })
   await pill.waitForSelector('.halo-screen-img')
   await pill.waitForTimeout(500)
-  await pill.click('.halo-act[title="Collapse"]')
+  await pill.click('.halo-orb[title="Collapse"]')
   await pill.waitForTimeout(500)
   const compact = await pill.evaluate(() => {
     const r = document.querySelector('.halo-card')?.getBoundingClientRect()
@@ -121,6 +121,46 @@ for (const item of matrix) {
   await pill.screenshot({ path: path.join(shots, 'screen-compact-dark.png') })
   console.log('screen-compact-dark', compact)
   await pill.close()
+}
+
+// Menu, side rail, and local docs in light mode.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+  await page.goto(`${base}/index.html?state=working&theme=light&chrome=0`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('.halo-card')
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: path.join(shots, 'v21-expanded-light.png') })
+  await page.click('.halo-orb[title="Collapse"]')
+  await page.waitForTimeout(420)
+  await page.screenshot({ path: path.join(shots, 'v21-monitor-light.png') })
+  await page.click('.halo-monitor-screen')
+  await page.waitForTimeout(360)
+  await page.click('.halo-act[title="More"]')
+  await page.waitForTimeout(220)
+  await page.screenshot({ path: path.join(shots, 'v21-menu-light.png') })
+  await page.click('.halo-menu-item:has-text("Dock to side rail")')
+  await page.waitForTimeout(360)
+  await page.screenshot({ path: path.join(shots, 'v21-rail-light.png') })
+  await page.click('.halo-rail')
+  await page.waitForTimeout(360)
+  await page.click('.halo-tab:has-text("Docs")')
+  await page.waitForTimeout(320)
+  await page.setInputFiles('.halo-docs input[type=file]', 'tests/harness/sample.md')
+  await page.waitForTimeout(480)
+  await page.screenshot({ path: path.join(shots, 'v21-docs-light.png') })
+  const docs = await page.evaluate(() => {
+    const card = document.querySelector('.halo-card')?.getBoundingClientRect()
+    const scroll = document.querySelector('.halo-docs-scroll')
+    return {
+      card: card && { w: Math.round(card.width), h: Math.round(card.height) },
+      table: Boolean(document.querySelector('.halo-doc-table')),
+      tableRows: document.querySelectorAll('.halo-doc-table tbody tr').length,
+      scroll: scroll && { top: scroll.scrollTop, height: scroll.scrollHeight, client: scroll.clientHeight },
+      more: document.querySelector('.halo-docs-more')?.innerText || null
+    }
+  })
+  console.log('v21-docs-light', docs)
+  await page.close()
 }
 
 console.log('compact + focus shots done')

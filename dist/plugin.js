@@ -4,7 +4,7 @@ import { jsx as jsx3 } from "react/jsx-runtime";
 
 // src/HaloWindow.jsx
 import * as SDK3 from "@hermes/plugin-sdk";
-import { createElement, memo, useCallback as useCallback2, useEffect as useEffect3, useLayoutEffect, useRef as useRef3, useState as useState3 } from "react";
+import { createElement, memo, useCallback as useCallback2, useEffect as useEffect3, useLayoutEffect, useMemo as useMemo2, useRef as useRef3, useState as useState3 } from "react";
 
 // src/format.js
 var TOOL_META = {
@@ -124,6 +124,7 @@ var PATHS = {
   close: "M4 4l8 8M12 4l-8 8",
   "chevron-down": "M4 6.5l4 4 4-4",
   "chevron-up": "M4 9.5l4-4 4 4",
+  "chevron-left": "M9.5 4l-4 4 4 4",
   "chevron-right": "M6.5 4l4 4-4 4",
   maximize: "M6 2.75H2.75V6M10 2.75h3.25V6M6 13.25H2.75V10M10 13.25h3.25V10",
   minimize: "M2.75 6H6V2.75M13.25 6H10V2.75M2.75 10H6v3.25M13.25 10H10v3.25",
@@ -132,6 +133,7 @@ var PATHS = {
   external: "M9.5 3h3.5v3.5M13 3L7.5 8.5M11.5 9.75v2.5a1 1 0 01-1 1h-7a1 1 0 01-1-1v-7a1 1 0 011-1h2.5",
   terminal: "M3 4.25l3.5 3.5L3 11.25M8.5 11.75h4.5",
   file: "M9 2.75H4.5a1 1 0 00-1 1v8.5a1 1 0 001 1h7a1 1 0 001-1V6.25L9 2.75zM9 2.75v3.5h3.5",
+  folder: "M2.5 4.5a1 1 0 011-1h3l1.5 1.5h5a1 1 0 011 1v6.5a1 1 0 01-1 1h-9a1 1 0 01-1-1z",
   pencil: "M11.4 2.9l1.7 1.7-7.6 7.6-2.2.5.5-2.2 7.6-7.6zM10 4.3l1.7 1.7",
   globe: "M8 14A6 6 0 108 2a6 6 0 000 12zM2.4 6h11.2M2.4 10h11.2M8 2c1.8 1.7 2.7 3.8 2.7 6S9.8 12.3 8 14C6.2 12.3 5.3 10.2 5.3 8S6.2 3.7 8 2z",
   search: "M7.1 12.2a5.1 5.1 0 100-10.2 5.1 5.1 0 000 10.2zM10.9 10.9l2.6 2.6",
@@ -146,6 +148,8 @@ var PATHS = {
   image: "M2.75 4.25a1 1 0 011-1h8.5a1 1 0 011 1v7.5a1 1 0 01-1 1h-8.5a1 1 0 01-1-1v-7.5zM2.75 10l3-3 2.25 2.25 2-2 3.25 3.25M6 6.3h.01",
   message: "M2.75 4.4c0-.9.7-1.65 1.6-1.65h7.3c.9 0 1.6.74 1.6 1.65v4.8c0 .9-.7 1.65-1.6 1.65H7.4L3.9 13.4v-2.55h-.55c-.33 0-.6-.27-.6-.6V4.4z",
   monitor: "M2.5 3.25h11v7.5h-11zM6 13.25h4M8 10.75v2.5",
+  pip: "M2.5 3.75h11v8.5h-11zM8.75 8.5h3.75v2.75H8.75z",
+  video: "M2.5 4.25a1 1 0 011-1h6.5a1 1 0 011 1v7.5a1 1 0 01-1 1h-6.5a1 1 0 01-1-1zM11 6.5l2.5-1.5v6L11 9.5",
   refresh: "M13 8a5 5 0 11-1.45-3.5M13 2.6v3.1H9.9",
   copy: "M5.75 5.75h6.5a1 1 0 011 1v6.5a1 1 0 01-1 1h-6.5a1 1 0 01-1-1v-6.5a1 1 0 011-1zM3.75 10.25h-.5a1 1 0 01-1-1v-6a1 1 0 011-1h6a1 1 0 011 1v.5"
 };
@@ -838,6 +842,8 @@ var make = (value) => typeof SDK2.atom === "function" ? SDK2.atom(value) : {
   }
 };
 var screenSignal = make(null);
+var screenPhase = make("idle");
+var screenCache = make({ frame: null, at: 0, phase: "idle" });
 
 // src/store.js
 var ctx = null;
@@ -849,7 +855,9 @@ var DEFAULTS = {
   h: 600,
   right: 16,
   bottom: 44,
-  compact: false
+  compact: false,
+  compactStyle: "monitor",
+  snap: true
 };
 var LIMITS = {
   minW: 360,
@@ -873,7 +881,9 @@ function loadLayout() {
     h: finite(raw.h, DEFAULTS.h),
     right: finite(raw.right, DEFAULTS.right),
     bottom: finite(raw.bottom, DEFAULTS.bottom),
-    compact: raw.compact === true
+    compact: raw.compact === true,
+    compactStyle: raw.compactStyle === "pill" || raw.compactStyle === "rail" ? raw.compactStyle : "monitor",
+    snap: raw.snap !== false
   };
 }
 function saveLayout(layout) {
@@ -1114,9 +1124,17 @@ function useConsoleFeed({ runtimeId, active, fixture }) {
   };
 }
 
+// src/version.js
+var BUILD = "v2.1.0";
+
 // src/HaloWindow.jsx
 import { Fragment, jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
 var clamp = (value, lo, hi) => Math.min(Math.max(value, lo), hi);
+function markRender(name) {
+  if (typeof window !== "undefined" && window.__HALO_COUNTS__) {
+    window.__HALO_COUNTS__[name] = (window.__HALO_COUNTS__[name] || 0) + 1;
+  }
+}
 var STARTERS = [
   { icon: "sparkles", text: "Plan my next step" },
   { icon: "terminal", text: "Write a quick script" },
@@ -1148,6 +1166,58 @@ var Markdown = memo(function Markdown2({ text }) {
     }
   }
   return /* @__PURE__ */ jsx2("div", { className: "halo-md", style: { whiteSpace: "pre-wrap" }, children: text });
+});
+function splitTableRow(line) {
+  return String(line).trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim().replace(/\*\*(.*?)\*\*/g, "$1").replace(/`(.*?)`/g, "$1"));
+}
+function docSegments(text) {
+  const rawLines = String(text || "").split(/\r?\n/);
+  const lines = [];
+  for (const line of rawLines) {
+    const previous = lines[lines.length - 1];
+    if (previous && /^\s{2,}\S/.test(line) && /^\s*([-*+]|\d+\.)\s+/.test(previous) && !/^\s*\|/.test(line)) {
+      lines[lines.length - 1] = `${previous.replace(/\s+$/, "")} ${line.trim()}`;
+    } else {
+      lines.push(line);
+    }
+  }
+  const segments = [];
+  let buffer = [];
+  const flush = () => {
+    if (buffer.length) {
+      segments.push({ type: "md", text: buffer.join("\n") });
+      buffer = [];
+    }
+  };
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const next = lines[index + 1];
+    if (line.includes("|") && next && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(next)) {
+      flush();
+      const header = splitTableRow(line);
+      const rows = [];
+      index += 2;
+      while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+        rows.push(splitTableRow(lines[index]));
+        index += 1;
+      }
+      segments.push({ type: "table", header, rows });
+      index -= 1;
+      continue;
+    }
+    buffer.push(line);
+  }
+  flush();
+  return segments;
+}
+var DocsMarkdown = memo(function DocsMarkdown2({ text }) {
+  const segments = useMemo2(() => docSegments(text), [text]);
+  return /* @__PURE__ */ jsx2(Fragment, { children: segments.map(
+    (segment, index) => segment.type === "table" ? /* @__PURE__ */ jsx2("div", { className: "halo-doc-table-wrap", children: /* @__PURE__ */ jsxs2("table", { className: "halo-doc-table", children: [
+      /* @__PURE__ */ jsx2("thead", { children: /* @__PURE__ */ jsx2("tr", { children: segment.header.map((cell, cellIndex) => /* @__PURE__ */ jsx2("th", { children: cell }, cellIndex)) }) }),
+      /* @__PURE__ */ jsx2("tbody", { children: segment.rows.map((row, rowIndex) => /* @__PURE__ */ jsx2("tr", { children: segment.header.map((_, cellIndex) => /* @__PURE__ */ jsx2("td", { children: row[cellIndex] || "" }, cellIndex)) }, rowIndex)) })
+    ] }) }, `table-${index}`) : /* @__PURE__ */ jsx2(Markdown, { text: segment.text }, `md-${index}`)
+  ) });
 });
 var ToolRow = memo(function ToolRow2({ message }) {
   const meta = toolMeta(message.name);
@@ -1219,11 +1289,13 @@ var TABS = [
   { id: "chat", label: "Chat", icon: "message" },
   { id: "screen", label: "Screen", icon: "monitor" },
   { id: "console", label: "Console", icon: "terminal" },
+  { id: "docs", label: "Docs", icon: "file" },
   { id: "preview", label: "Preview", icon: "globe" }
 ];
 var TAB_PREF = {
   screen: { w: 820, h: 650 },
   console: { w: 620, h: 540 },
+  docs: { w: 760, h: 700 },
   preview: { w: 720, h: 600 }
 };
 function useNow(active) {
@@ -1256,6 +1328,19 @@ function normalizeUrl(raw) {
   }
   return text;
 }
+function isVideoUrl(raw) {
+  return /\.(mp4|webm|m4v|mov|ogv)(?:[?#]|$)/i.test(String(raw || ""));
+}
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) {
+    return `${value} B`;
+  }
+  if (value < 1024 * 1024) {
+    return `${(value / 1024).toFixed(value < 10 * 1024 ? 1 : 0)} KB`;
+  }
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
 function lineTone(row) {
   const text = String(row);
   if (/(^|\s)(error|failed|failure|traceback|exception|✗)/i.test(text)) {
@@ -1269,10 +1354,31 @@ function lineTone(row) {
   }
   return "";
 }
-function ScreenPanel({ feed, session, auto, onAuto, onRetry, onFocus }) {
+var ScreenPanel = memo(function ScreenPanel2({
+  profile,
+  connectionId,
+  active,
+  fixture,
+  retryKey,
+  session,
+  auto,
+  onAuto,
+  onRetry
+}) {
+  markRender("screen");
+  const feed = useScreenFeed({ profile, connectionId, active, fixture, retryKey });
   const stageRef = useRef3(null);
   const [zoom, setZoom] = useState3(false);
   const now = useNow(feed.phase === "live");
+  useEffect3(() => {
+    if (screenPhase.get() !== feed.phase) {
+      screenPhase.set(feed.phase);
+    }
+    const cached = screenCache.get();
+    if (!cached || cached.frame !== feed.frame || cached.phase !== feed.phase || cached.at !== feed.at) {
+      screenCache.set({ frame: feed.frame || null, at: feed.at || 0, phase: feed.phase });
+    }
+  }, [feed.phase, feed.frame, feed.at]);
   const live = feed.phase === "live";
   const age = live && feed.at ? Math.max(0, Math.round((now - feed.at) / 1e3)) : 0;
   const running = [...session.messages].reverse().find((message) => message.role === "tool" && message.status === "running");
@@ -1345,12 +1451,19 @@ function ScreenPanel({ feed, session, auto, onAuto, onRetry, onFocus }) {
       /* @__PURE__ */ jsx2("span", { className: "halo-screen-note", children: "Read-only" })
     ] })
   ] });
-}
-function ConsolePanel({ feed, session }) {
+});
+var ConsolePanel = memo(function ConsolePanel2({ feed, session }) {
   const scrollRef = useRef3(null);
   const [atBottom, setAtBottom] = useState3(true);
   const [copied, setCopied] = useState3(false);
   const lines = feed.lines || [];
+  const blocks = useMemo2(
+    () => lines.map((line) => ({
+      ...line,
+      rows: stripAnsi(line.text).split("\n").filter(Boolean)
+    })),
+    [lines]
+  );
   useEffect3(() => {
     const element = scrollRef.current;
     if (element && atBottom) {
@@ -1385,12 +1498,12 @@ function ConsolePanel({ feed, session }) {
       lines.length ? /* @__PURE__ */ jsx2("button", { className: "halo-console-btn", onClick: () => void copy(), type: "button", children: copied ? "Copied" : "Copy" }) : null,
       lines.length ? /* @__PURE__ */ jsx2("button", { className: "halo-console-btn", onClick: feed.clear, type: "button", children: "Clear" }) : null
     ] }),
-    /* @__PURE__ */ jsx2("div", { className: "halo-console-scroll", onScroll, ref: scrollRef, children: lines.length ? lines.map((line) => /* @__PURE__ */ jsxs2("div", { className: "halo-console-block", children: [
+    /* @__PURE__ */ jsx2("div", { className: "halo-console-scroll", onScroll, ref: scrollRef, children: blocks.length ? blocks.map((line) => /* @__PURE__ */ jsxs2("div", { className: "halo-console-block", children: [
       /* @__PURE__ */ jsxs2("div", { className: "halo-console-proc", children: [
         /* @__PURE__ */ jsx2("i", {}),
         /* @__PURE__ */ jsx2("span", { children: line.proc })
       ] }),
-      stripAnsi(line.text).split("\n").map((row, index) => row ? /* @__PURE__ */ jsx2("pre", { className: "halo-console-line", "data-tone": lineTone(row), children: row }, index) : null)
+      line.rows.map((row, index) => /* @__PURE__ */ jsx2("pre", { className: "halo-console-line", "data-tone": lineTone(row), children: row }, index))
     ] }, line.key)) : /* @__PURE__ */ jsxs2("div", { className: "halo-console-empty", children: [
       /* @__PURE__ */ jsx2("span", { className: "halo-console-empty-icon", children: /* @__PURE__ */ jsx2(Icon, { name: "terminal", size: 16 }) }),
       /* @__PURE__ */ jsx2("b", { children: "No terminal output yet" }),
@@ -1421,8 +1534,147 @@ function ConsolePanel({ feed, session }) {
       }
     ) : null
   ] });
-}
-function PreviewPanel({ initial, session }) {
+});
+var DocsPanel = memo(function DocsPanel2({ onPreview, session }) {
+  const inputRef = useRef3(null);
+  const scrollRef = useRef3(null);
+  const [doc, setDoc] = useState3(null);
+  const [raw, setRaw] = useState3(false);
+  const [error, setError] = useState3("");
+  const [drag, setDrag] = useState3(false);
+  const [more, setMore] = useState3(false);
+  const load = useCallback2(async (file) => {
+    if (!file) {
+      return;
+    }
+    try {
+      const text = await file.text();
+      setDoc({ name: file.name, size: file.size, text });
+      setError("");
+    } catch {
+      setError("Could not read that file.");
+    }
+  }, []);
+  const onDrop = useCallback2(
+    (event) => {
+      event.preventDefault();
+      setDrag(false);
+      load(event.dataTransfer?.files?.[0]);
+    },
+    [load]
+  );
+  useEffect3(() => {
+    if (!doc) {
+      setMore(false);
+      return void 0;
+    }
+    const element = scrollRef.current;
+    if (!element) {
+      return void 0;
+    }
+    const update = () => setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 24);
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(element);
+    if (element.firstElementChild) {
+      observer?.observe(element.firstElementChild);
+    }
+    return () => observer?.disconnect();
+  }, [doc, raw]);
+  return /* @__PURE__ */ jsxs2(
+    "div",
+    {
+      className: "halo-docs",
+      "data-doc": doc ? "true" : "false",
+      "data-drag": drag ? "true" : "false",
+      onDragEnter: (event) => {
+        event.preventDefault();
+        setDrag(true);
+      },
+      onDragLeave: (event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setDrag(false);
+        }
+      },
+      onDragOver: (event) => event.preventDefault(),
+      onDrop,
+      children: [
+        /* @__PURE__ */ jsx2(
+          "input",
+          {
+            accept: ".md,.markdown,.mdx,.txt,.json,.csv,.log,.yaml,.yml,.toml,.html,.css,.js,.ts,.tsx,.py,.sh",
+            "aria-label": "Choose a document",
+            hidden: true,
+            onChange: (event) => {
+              load(event.target.files?.[0]);
+              event.target.value = "";
+            },
+            ref: inputRef,
+            type: "file"
+          }
+        ),
+        doc ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+          /* @__PURE__ */ jsxs2("div", { className: "halo-docs-bar", children: [
+            /* @__PURE__ */ jsxs2("span", { className: "halo-docs-file", children: [
+              /* @__PURE__ */ jsx2(Icon, { name: "file", size: 12 }),
+              /* @__PURE__ */ jsx2("b", { children: doc.name }),
+              /* @__PURE__ */ jsx2("span", { children: formatBytes(doc.size) })
+            ] }),
+            /* @__PURE__ */ jsx2("span", { className: "halo-docs-spacer" }),
+            /* @__PURE__ */ jsxs2("div", { className: "halo-docs-seg", role: "group", "aria-label": "Document view", children: [
+              /* @__PURE__ */ jsx2("button", { "data-on": raw ? "false" : "true", onClick: () => setRaw(false), type: "button", children: "Rendered" }),
+              /* @__PURE__ */ jsx2("button", { "data-on": raw ? "true" : "false", onClick: () => setRaw(true), type: "button", children: "Source" })
+            ] }),
+            /* @__PURE__ */ jsx2("button", { className: "halo-preview-btn", onClick: () => inputRef.current?.click(), title: "Open another file", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "folder", size: 12 }) }),
+            /* @__PURE__ */ jsx2("button", { className: "halo-docs-clear", onClick: () => setDoc(null), title: "Close document", type: "button", children: "Clear" })
+          ] }),
+          /* @__PURE__ */ jsx2(
+            "div",
+            {
+              className: "halo-docs-scroll",
+              onScroll: (event) => {
+                const element = event.currentTarget;
+                setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 24);
+              },
+              ref: scrollRef,
+              children: /* @__PURE__ */ jsx2("div", { className: "halo-docs-body", children: raw ? /* @__PURE__ */ jsx2("pre", { className: "halo-docs-source", children: doc.text }) : /* @__PURE__ */ jsx2(DocsMarkdown, { text: doc.text }) })
+            }
+          ),
+          more ? /* @__PURE__ */ jsxs2(
+            "button",
+            {
+              className: "halo-docs-more",
+              onClick: () => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }),
+              type: "button",
+              children: [
+                "More ",
+                /* @__PURE__ */ jsx2(Icon, { name: "chevron-down", size: 10 })
+              ]
+            }
+          ) : null,
+          /* @__PURE__ */ jsxs2("div", { className: "halo-docs-foot", children: [
+            /* @__PURE__ */ jsx2("span", { children: "Local document" }),
+            /* @__PURE__ */ jsx2("span", { className: "halo-docs-spacer" }),
+            /* @__PURE__ */ jsxs2("span", { children: [
+              doc.text.split(/\r?\n/).length.toLocaleString(),
+              " lines \xB7 read-only"
+            ] })
+          ] })
+        ] }) : /* @__PURE__ */ jsxs2("div", { className: "halo-docs-empty", children: [
+          /* @__PURE__ */ jsx2("span", { className: "halo-docs-empty-icon", children: /* @__PURE__ */ jsx2(Icon, { name: "file", size: 19 }) }),
+          /* @__PURE__ */ jsx2("b", { children: "Open a doc right here" }),
+          /* @__PURE__ */ jsx2("p", { children: "Drop a Markdown or text file, or choose one. It stays on this machine \u2014 nothing is uploaded." }),
+          /* @__PURE__ */ jsx2("button", { className: "halo-docs-pick", onClick: () => inputRef.current?.click(), type: "button", children: "Choose a file" }),
+          /* @__PURE__ */ jsx2("span", { className: "halo-docs-hint", children: ".md \xB7 .txt \xB7 .json \xB7 .log" }),
+          /* @__PURE__ */ jsx2("button", { className: "halo-docs-web", onClick: onPreview, type: "button", children: "Web doc instead? Open Preview" })
+        ] }),
+        error ? /* @__PURE__ */ jsx2("span", { className: "halo-docs-error", children: error }) : null,
+        drag ? /* @__PURE__ */ jsx2("span", { className: "halo-docs-drop", children: "Drop to open" }) : null
+      ]
+    }
+  );
+});
+var PreviewPanel = memo(function PreviewPanel2({ active = true, initial, session }) {
   const stored = (() => {
     try {
       return getPluginContext()?.storage?.get("preview-target", "") || "";
@@ -1433,7 +1685,11 @@ function PreviewPanel({ initial, session }) {
   const [value, setValue] = useState3(() => initial || stored);
   const [target, setTarget] = useState3(() => initial || stored);
   const [nonce, setNonce] = useState3(0);
+  const [pip, setPip] = useState3(false);
+  const videoRef = useRef3(null);
   const isElectron = typeof window !== "undefined" && (Boolean(window.hermesDesktop) || /Electron/i.test(navigator.userAgent));
+  const video = isVideoUrl(target);
+  const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled) && typeof HTMLVideoElement !== "undefined";
   const open = useCallback2((raw) => {
     const next = normalizeUrl(raw);
     if (!next) {
@@ -1441,12 +1697,35 @@ function PreviewPanel({ initial, session }) {
     }
     setValue(next);
     setTarget(next);
+    setPip(false);
     try {
       getPluginContext()?.storage?.set("preview-target", next);
     } catch {
     }
   }, []);
-  const reload = useCallback2(() => setNonce((count) => count + 1), []);
+  const reload = useCallback2(() => {
+    setPip(false);
+    setNonce((count) => count + 1);
+  }, []);
+  const togglePip = useCallback2(async () => {
+    const element = videoRef.current;
+    if (!element || !pipSupported) {
+      return;
+    }
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await element.requestPictureInPicture();
+      }
+    } catch {
+    }
+  }, [pipSupported]);
+  useEffect3(() => {
+    if (!active && !pip) {
+      videoRef.current?.pause();
+    }
+  }, [active, pip]);
   return /* @__PURE__ */ jsxs2("div", { className: "halo-preview", children: [
     /* @__PURE__ */ jsxs2(
       "form",
@@ -1471,6 +1750,21 @@ function PreviewPanel({ initial, session }) {
           ),
           /* @__PURE__ */ jsx2("button", { className: "halo-preview-open", disabled: !value.trim(), type: "submit", children: "Open" }),
           /* @__PURE__ */ jsx2("button", { className: "halo-preview-btn", disabled: !target, onClick: reload, title: "Reload", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "refresh", size: 12 }) }),
+          video ? /* @__PURE__ */ jsxs2(
+            "button",
+            {
+              className: "halo-preview-btn halo-preview-pip",
+              "data-on": pip ? "true" : "false",
+              disabled: !pipSupported,
+              onClick: () => void togglePip(),
+              title: pipSupported ? "Picture in picture" : "Picture in picture is not available here",
+              type: "button",
+              children: [
+                /* @__PURE__ */ jsx2(Icon, { name: "pip", size: 12 }),
+                /* @__PURE__ */ jsx2("span", { children: "PiP" })
+              ]
+            }
+          ) : null,
           /* @__PURE__ */ jsx2(
             "button",
             {
@@ -1485,7 +1779,26 @@ function PreviewPanel({ initial, session }) {
         ]
       }
     ),
-    /* @__PURE__ */ jsx2("div", { className: "halo-preview-stage", children: target ? isElectron ? createElement("webview", {
+    /* @__PURE__ */ jsx2("div", { className: "halo-preview-stage", children: target ? video ? /* @__PURE__ */ jsxs2("div", { className: "halo-video-wrap", children: [
+      /* @__PURE__ */ jsx2(
+        "video",
+        {
+          className: "halo-video",
+          controls: true,
+          onEnterPictureInPicture: () => setPip(true),
+          onLeavePictureInPicture: () => setPip(false),
+          playsInline: true,
+          preload: "metadata",
+          ref: videoRef,
+          src: target
+        },
+        `video-${nonce}`
+      ),
+      /* @__PURE__ */ jsxs2("span", { className: "halo-video-badge", children: [
+        /* @__PURE__ */ jsx2(Icon, { name: "video", size: 11 }),
+        "Inline video"
+      ] })
+    ] }) : isElectron ? createElement("webview", {
       allowpopups: "true",
       className: "halo-preview-frame",
       key: `webview-${nonce}`,
@@ -1504,16 +1817,17 @@ function PreviewPanel({ initial, session }) {
     ) : /* @__PURE__ */ jsxs2("div", { className: "halo-preview-empty", children: [
       /* @__PURE__ */ jsx2("span", { className: "halo-preview-empty-icon", children: /* @__PURE__ */ jsx2(Icon, { name: "globe", size: 18 }) }),
       /* @__PURE__ */ jsx2("b", { children: "Any surface, beside your work" }),
-      /* @__PURE__ */ jsx2("p", { children: "Paste a URL to a local app, a dashboard, or a doc. It opens here without leaving the workspace." }),
+      /* @__PURE__ */ jsx2("p", { children: "Paste a URL to a local app, a dashboard, or a doc. An mp4 link plays inline and can pop into picture-in-picture." }),
       /* @__PURE__ */ jsx2("div", { className: "halo-preview-chips", children: ["http://localhost:3000", "http://localhost:8000", "https://hermes-agent.nousresearch.com/docs"].map((url) => /* @__PURE__ */ jsx2("button", { onClick: () => open(url), type: "button", children: url.replace(/^https?:\/\//, "") }, url)) })
     ] }) }),
     /* @__PURE__ */ jsxs2("div", { className: "halo-preview-foot", children: [
-      /* @__PURE__ */ jsx2("span", { children: target ? "Web surface" : `${session.name} \xB7 no target` }),
+      /* @__PURE__ */ jsx2("span", { children: target ? video ? "Video surface" : "Web surface" : `${session.name} \xB7 no target` }),
       /* @__PURE__ */ jsx2("span", { className: "halo-preview-spacer" }),
+      video && pip ? /* @__PURE__ */ jsx2("span", { className: "halo-preview-live", children: "PiP open" }) : null,
       target ? /* @__PURE__ */ jsx2("button", { onClick: () => window.open(target, "_blank", "noopener,noreferrer"), type: "button", children: "Can\u2019t embed? Open \u2197" }) : null
     ] })
   ] });
-}
+});
 function equal(a, b) {
   return Boolean(a && b && a.w === b.w && a.h === b.h && a.right === b.right && a.bottom === b.bottom);
 }
@@ -1535,24 +1849,83 @@ function layoutStyle(stage, geo) {
     height: Math.round(geo.h)
   };
 }
-function useTicker(active) {
-  const [, setTick] = useState3(0);
+function snapGeometry(geo, stage, enabled) {
+  if (!enabled) {
+    return geo;
+  }
+  const maxRight = Math.max(LIMITS.margin, stage.w - geo.w - LIMITS.margin);
+  const maxBottom = Math.max(LIMITS.margin, stage.h - geo.h - (stage.top || 0) - LIMITS.margin);
+  const threshold = 22;
+  return {
+    ...geo,
+    right: geo.right <= threshold ? LIMITS.margin : geo.right >= maxRight - threshold ? maxRight : geo.right,
+    bottom: geo.bottom <= threshold ? LIMITS.margin : geo.bottom >= maxBottom - threshold ? maxBottom : geo.bottom
+  };
+}
+function LiveElapsed({ since }) {
+  const [, force] = useState3(0);
   useEffect3(() => {
-    if (!active) {
+    if (!since) {
       return void 0;
     }
-    const timer = window.setInterval(() => setTick((t) => (t + 1) % 1e5), 1e3);
+    const timer = window.setInterval(() => force((tick) => (tick + 1) % 1e5), 1e3);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [since]);
+  return since ? /* @__PURE__ */ jsxs2("span", { className: "halo-elapsed", children: [
+    "\xB7 ",
+    elapsed(since)
+  ] }) : null;
 }
+var CompactRail = memo(function CompactRail2({ busy, onExpand, session }) {
+  markRender("rail");
+  return /* @__PURE__ */ jsxs2("button", { "aria-label": "Open Halo", className: "halo-rail", onClick: onExpand, title: "Open Halo", type: "button", children: [
+    /* @__PURE__ */ jsx2("span", { className: "halo-rail-orb", children: /* @__PURE__ */ jsx2(Orb, { name: session.name, profile: session.profile, size: 26 }) }),
+    /* @__PURE__ */ jsx2("span", { className: "halo-rail-name", children: session.name }),
+    /* @__PURE__ */ jsxs2("span", { className: "halo-rail-state", children: [
+      /* @__PURE__ */ jsx2("i", { "data-tone": busy ? "busy" : "idle" }),
+      /* @__PURE__ */ jsx2("span", { children: busy ? "Working" : "Ready" })
+    ] }),
+    /* @__PURE__ */ jsx2("span", { className: "halo-rail-open", children: /* @__PURE__ */ jsx2(Icon, { name: "chevron-left", size: 11 }) })
+  ] });
+});
+var CompactMonitor = memo(function CompactMonitor2({ busy, onExpand, session }) {
+  markRender("monitor");
+  const cached = SDK3.useValue(screenCache);
+  const frame = cached?.frame || null;
+  const status = busy ? "Working" : frame ? "Screen" : "Ready";
+  const badge = busy ? "working" : frame ? "screen" : "ready";
+  return /* @__PURE__ */ jsxs2("div", { className: "halo-monitor", children: [
+    /* @__PURE__ */ jsxs2("div", { className: "halo-monitor-screen", "data-busy": busy ? "true" : "false", children: [
+      frame ? /* @__PURE__ */ jsx2("img", { alt: "", className: "halo-monitor-frame", decoding: "async", draggable: false, src: frame }) : /* @__PURE__ */ jsx2("span", { className: "halo-monitor-boot", children: /* @__PURE__ */ jsx2(Orb, { name: session.name, profile: session.profile, size: 30 }) }),
+      /* @__PURE__ */ jsx2("span", { className: "halo-monitor-glare" }),
+      /* @__PURE__ */ jsxs2("span", { className: "halo-monitor-badge", children: [
+        /* @__PURE__ */ jsx2("i", { "data-tone": badge }),
+        badge
+      ] }),
+      busy ? /* @__PURE__ */ jsx2("span", { className: "halo-monitor-progress" }) : null
+    ] }),
+    /* @__PURE__ */ jsxs2("div", { className: "halo-monitor-chin", children: [
+      /* @__PURE__ */ jsx2("span", { className: "halo-monitor-cam" }),
+      /* @__PURE__ */ jsx2("span", { className: "halo-monitor-name", children: session.name }),
+      /* @__PURE__ */ jsx2("span", { className: "halo-monitor-status", children: status }),
+      /* @__PURE__ */ jsx2("button", { className: "halo-monitor-expand", "data-halo-no-drag": "", onClick: onExpand, title: "Open Halo", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "maximize", size: 11 }) })
+    ] }),
+    /* @__PURE__ */ jsx2("span", { className: "halo-monitor-neck" }),
+    /* @__PURE__ */ jsx2("span", { className: "halo-monitor-base" })
+  ] });
+});
 function HaloView({ session, onHide, defaultTab = "chat", preview }) {
+  markRender("card");
   const layerRef = useRef3(null);
   const cardRef = useRef3(null);
   const scrollRef = useRef3(null);
   const inputRef = useRef3(null);
+  const menuRef = useRef3(null);
   const [stage, setStage] = useState3({ w: 0, h: 0, top: 0 });
   const [geo, setGeo] = useState3(() => loadLayout());
   const [compact, setCompact] = useState3(() => loadLayout().compact === true);
+  const [compactStyle, setCompactStyleState] = useState3(() => loadLayout().compactStyle);
+  const [snap, setSnap] = useState3(() => loadLayout().snap);
   const [focus, setFocus] = useState3(false);
   const [dragging, setDragging] = useState3(false);
   const [live, setLive] = useState3(false);
@@ -1562,6 +1935,9 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   const [flash, setFlash] = useState3(false);
   const [retryKey, setRetryKey] = useState3(0);
   const [pageHidden, setPageHidden] = useState3(false);
+  const [menu, setMenu] = useState3(false);
+  const [previewReady, setPreviewReady] = useState3(defaultTab === "preview" || Boolean(preview));
+  const [docsReady, setDocsReady] = useState3(defaultTab === "docs");
   const [auto, setAuto] = useState3(() => {
     try {
       return getPluginContext()?.storage?.get("auto-screen", true) !== false;
@@ -1579,9 +1955,9 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   const booted = useRef3(false);
   geoRef.current = geo;
   const signal = SDK3.useValue(screenSignal);
+  const screenPhaseValue = SDK3.useValue(screenPhase);
   const status = statusLine(session);
   const busy = Boolean(session.busy);
-  useTicker(busy || tab === "screen" || tab === "console");
   const measure = useCallback2(() => {
     const element = layerRef.current;
     if (!element) {
@@ -1613,7 +1989,7 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
       return equal(current, next) ? current : next;
     });
   }, [stage.w, stage.h]);
-  const focusBounds = tab === "screen" ? { w: 1120, h: 834 } : tab === "preview" ? { w: 1040, h: 800 } : tab === "console" ? { w: 920, h: 780 } : { w: 676, h: 848 };
+  const focusBounds = tab === "screen" ? { w: 1120, h: 834 } : tab === "preview" ? { w: 1040, h: 800 } : tab === "docs" ? { w: 880, h: 800 } : tab === "console" ? { w: 920, h: 780 } : { w: 676, h: 848 };
   const focusSize = {
     w: Math.min(focusBounds.w, Math.max(LIMITS.minW, stage.w - LIMITS.edge * 2)),
     h: Math.min(focusBounds.h, Math.max(LIMITS.minH, stage.h - (stage.top || 0) - LIMITS.edge * 2)),
@@ -1622,17 +1998,46 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   };
   const compactGeo = (() => {
     const topGuard = stage.top || 0;
-    const w = clamp(Math.min(Math.max(300, geo.w), 380), Math.min(LIMITS.minW, stage.w - LIMITS.edge * 2), Math.max(280, stage.w - LIMITS.edge * 2));
-    const h = 66;
-    const right = clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin));
-    const bottom = clamp(geo.bottom, LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin));
+    const monitor = compactStyle === "monitor";
+    const rail = compactStyle === "rail";
+    const maxW = Math.max(160, stage.w - LIMITS.edge * 2);
+    const w = rail ? 64 : monitor ? clamp(196, 160, maxW) : clamp(
+      Math.min(Math.max(300, geo.w), 380),
+      Math.min(LIMITS.minW, stage.w - LIMITS.edge * 2),
+      Math.max(280, stage.w - LIMITS.edge * 2)
+    );
+    const h = rail ? 148 : monitor ? 168 : 66;
+    const right = rail ? 0 : clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin));
+    const bottom = rail ? clamp(Math.round((stage.h - h - topGuard) / 2), LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin)) : clamp(geo.bottom, LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin));
     return { w, h, right, bottom };
   })();
   const effective = compact ? compactGeo : clampGeo(focus ? focusSize : geo, stage);
-  const persist = useCallback2((next) => {
-    setGeo(next);
-    saveLayout({ ...next, compact });
-  }, [compact]);
+  const persist = useCallback2(
+    (next, overrides = {}) => {
+      setGeo(next);
+      saveLayout({ ...next, compact, compactStyle, snap, ...overrides });
+    },
+    [compact, compactStyle, snap]
+  );
+  const setCompactStyle = useCallback2(
+    (next) => {
+      setCompactStyleState(next);
+      saveLayout({ ...geoRef.current, compact, compactStyle: next, snap });
+    },
+    [compact, snap]
+  );
+  const setSnapMode = useCallback2(
+    (next) => {
+      setSnap(next);
+      saveLayout({ ...geoRef.current, compact, compactStyle, snap: next });
+    },
+    [compact, compactStyle]
+  );
+  const dockRail = useCallback2(() => {
+    setCompactStyleState("rail");
+    setCompact(true);
+    saveLayout({ ...geoRef.current, compact: true, compactStyle: "rail", snap });
+  }, [snap]);
   const setAutoMode = useCallback2((next) => {
     setAuto(next);
     try {
@@ -1642,13 +2047,6 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   }, []);
   const screenFixture = session.__fixture ? session.screen : null;
   const consoleFixture = session.__fixture ? session.console : null;
-  const screenFeed = useScreenFeed({
-    profile: session.profile,
-    connectionId: session.connectionId,
-    active: tab === "screen" && !compact && !pageHidden,
-    fixture: screenFixture,
-    retryKey
-  });
   const consoleFeed = useConsoleFeed({
     runtimeId: session.runtimeId,
     active: tab === "console" && !compact,
@@ -1668,6 +2066,12 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
       tabGeos.current[from] = geoRef.current;
       tabRef.current = next;
       setTab(next);
+      if (next === "preview") {
+        setPreviewReady(true);
+      }
+      if (next === "docs") {
+        setDocsReady(true);
+      }
       const pref = TAB_PREF[next];
       let target = geoRef.current;
       if (next === "chat") {
@@ -1678,10 +2082,10 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
       const clamped = clampGeo(target, stage);
       if (!equal(clamped, geoRef.current)) {
         setGeo(clamped);
-        saveLayout({ ...clamped, compact });
+        saveLayout({ ...clamped, compact, compactStyle, snap });
       }
     },
-    [compact, stage]
+    [compact, compactStyle, stage, snap]
   );
   useEffect3(() => {
     if (booted.current || !stage.w || !stage.h) {
@@ -1703,12 +2107,12 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   const setCompactMode = useCallback2(
     (next) => {
       setCompact(next);
-      saveLayout({ ...geoRef.current, compact: next });
+      saveLayout({ ...geoRef.current, compact: next, compactStyle, snap });
       if (!next) {
         window.setTimeout(() => inputRef.current?.focus(), 220);
       }
     },
-    []
+    [compactStyle, snap]
   );
   const selectTabRef = useRef3(null);
   selectTabRef.current = selectTab;
@@ -1726,7 +2130,7 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   }, [signal, compact, setCompactMode]);
   const onHeadPointerDown = useCallback2(
     (event) => {
-      if (event.button !== 0 || event.target.closest("[data-halo-no-drag],button,input,textarea,a")) {
+      if (event.button !== 0 || event.target.closest("[data-halo-no-drag],button,input,textarea,a,label")) {
         return;
       }
       drag.current = {
@@ -1781,10 +2185,16 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
         window.setTimeout(() => {
           suppressClick.current = false;
         }, 0);
-        persist({ ...geoRef.current, right: started.right - started.dx, bottom: started.bottom - started.dy });
+        persist(
+          snapGeometry(
+            { ...geoRef.current, right: started.right - started.dx, bottom: started.bottom - started.dy },
+            stage,
+            snap
+          )
+        );
       }
     },
-    [persist]
+    [persist, snap, stage]
   );
   const toggleFocus = useCallback2(() => {
     if (compact) {
@@ -1794,9 +2204,62 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
     setLive(true);
     window.setTimeout(() => setLive(false), 230);
   }, [compact, setCompactMode]);
+  useEffect3(() => {
+    if (!menu) {
+      return void 0;
+    }
+    const onPointerDown = (event) => {
+      if (!menuRef.current?.contains(event.target)) {
+        setMenu(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [menu]);
+  useEffect3(() => {
+    const onKeyDown2 = (event) => {
+      if (event.defaultPrevented) {
+        return;
+      }
+      if (event.key === "Escape") {
+        if (menu) {
+          setMenu(false);
+          event.preventDefault();
+          return;
+        }
+        if (focus) {
+          setFocus(false);
+          event.preventDefault();
+          return;
+        }
+        setCompactMode(!compact);
+        event.preventDefault();
+        return;
+      }
+      const target = event.target;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (typing) {
+        return;
+      }
+      if (event.altKey && ["1", "2", "3", "4", "5"].includes(event.key)) {
+        event.preventDefault();
+        if (compact) {
+          setCompactMode(false);
+        }
+        selectTab(TABS[Number(event.key) - 1].id);
+        return;
+      }
+      if (event.altKey && event.key === "Enter") {
+        event.preventDefault();
+        toggleFocus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown2);
+    return () => window.removeEventListener("keydown", onKeyDown2);
+  }, [compact, focus, menu, selectTab, setCompactMode, toggleFocus]);
   const onHeadClick = useCallback2(
     (event) => {
-      if (suppressClick.current || event.target.closest("[data-halo-no-drag],button")) {
+      if (suppressClick.current || event.target.closest("[data-halo-no-drag],button,input,label,a,textarea")) {
         return;
       }
       if (compact) {
@@ -1945,9 +2408,9 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
   const tint = orbColor(session.profile);
   const visible2 = stage.w > 0 && stage.h > 0;
   const cardStyle = visible2 ? layoutStyle(stage, effective) : { opacity: 0 };
-  const headStatus = tab === "screen" ? screenFeed.phase === "live" ? { tone: "live", text: "Screen" } : screenFeed.phase === "waking" ? { tone: "busy", text: "Waking the desktop" } : screenFeed.phase === "paused" ? { tone: "idle", text: "Preview paused" } : screenFeed.phase === "unavailable" ? { tone: "error", text: "No desktop" } : screenFeed.phase === "error" ? { tone: "error", text: "Screen lost" } : { tone: "idle", text: "Screen" } : tab === "console" ? { tone: consoleFeed.lines.length ? "busy" : "idle", text: consoleFeed.lines.length ? "Terminal output" : "No output yet" } : tab === "preview" ? { tone: "idle", text: "Preview" } : status;
+  const headStatus = tab === "screen" ? screenPhaseValue === "live" ? { tone: "live", text: "Screen" } : screenPhaseValue === "waking" ? { tone: "busy", text: "Waking the desktop" } : screenPhaseValue === "paused" ? { tone: "idle", text: "Preview paused" } : screenPhaseValue === "unavailable" ? { tone: "error", text: "No desktop" } : screenPhaseValue === "error" ? { tone: "error", text: "Screen lost" } : { tone: "idle", text: "Screen" } : tab === "console" ? { tone: consoleFeed.lines.length ? "busy" : "idle", text: consoleFeed.lines.length ? "Terminal output" : "No output yet" } : tab === "preview" ? { tone: "idle", text: "Preview" } : tab === "docs" ? { tone: "idle", text: "Document" } : status;
   const statusText = headStatus.text;
-  const compactText = tab === "screen" ? screenFeed.phase === "live" ? "Screen \xB7 live" : screenFeed.phase === "waking" ? "Waking screen" : screenFeed.phase === "paused" ? "Screen paused" : "Screen" : tab === "console" ? "Terminal output" : tab === "preview" ? "Preview" : statusText;
+  const compactText = tab === "screen" ? screenPhaseValue === "live" ? "Screen \xB7 live" : screenPhaseValue === "waking" ? "Waking screen" : screenPhaseValue === "paused" ? "Screen paused" : "Screen" : tab === "console" ? "Terminal output" : tab === "preview" ? "Preview" : tab === "docs" ? "Document" : statusText;
   const since = tab === "chat" ? headStatus.since || session.turnStartedAt : headStatus.since;
   const usage = session.usage || {};
   const contextPercent = typeof usage.context_percent === "number" ? usage.context_percent : null;
@@ -1960,6 +2423,7 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
       "data-anim": live || dragging ? "false" : "true",
       "data-busy": busy ? "true" : "false",
       "data-compact": compact ? "true" : "false",
+      "data-compact-style": compact ? compactStyle : void 0,
       "data-dragging": dragging ? "true" : "false",
       "data-flash": flash ? "true" : "false",
       "data-tab": tab,
@@ -1970,7 +2434,7 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
         /* @__PURE__ */ jsx2("div", { className: "halo-aura" }),
         /* @__PURE__ */ jsx2("span", { className: "halo-dragpill" }),
         flash ? /* @__PURE__ */ jsx2("span", { className: "halo-pop-ring" }) : null,
-        /* @__PURE__ */ jsxs2(
+        /* @__PURE__ */ jsx2(
           "div",
           {
             className: "halo-head",
@@ -1981,7 +2445,7 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
             onPointerUp: endDrag,
             onPointerCancel: endDrag,
             title: compact ? `${session.name} \u2014 click to expand` : "Drag to move \xB7 double-click to focus",
-            children: [
+            children: compact && compactStyle === "rail" ? /* @__PURE__ */ jsx2(CompactRail, { busy, onExpand: () => setCompactMode(false), session }) : compact && compactStyle === "monitor" ? /* @__PURE__ */ jsx2(CompactMonitor, { busy, onExpand: () => setCompactMode(false), session }) : /* @__PURE__ */ jsxs2(Fragment, { children: [
               /* @__PURE__ */ jsx2(
                 "button",
                 {
@@ -1998,10 +2462,7 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
                 /* @__PURE__ */ jsxs2("span", { className: "halo-status", children: [
                   /* @__PURE__ */ jsx2("i", { className: "halo-dot", "data-tone": headStatus.tone }),
                   /* @__PURE__ */ jsx2("span", { className: "halo-status-text", children: compact ? compactText : statusText }),
-                  busy && since ? /* @__PURE__ */ jsxs2("span", { className: "halo-elapsed", children: [
-                    "\xB7 ",
-                    elapsed(since)
-                  ] }) : null
+                  busy && since ? /* @__PURE__ */ jsx2(LiveElapsed, { since }) : null
                 ] })
               ] }),
               /* @__PURE__ */ jsx2("div", { className: "halo-actions", "data-halo-no-drag": "", children: compact ? /* @__PURE__ */ jsxs2(Fragment, { children: [
@@ -2020,12 +2481,126 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
                     children: /* @__PURE__ */ jsx2(Icon, { name: focus ? "minimize" : "maximize", size: 15 })
                   }
                 ),
-                /* @__PURE__ */ jsx2("button", { className: "halo-act", onClick: session.openInWorkspace, title: "Open in the workspace", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "external", size: 15 }) }),
-                /* @__PURE__ */ jsx2("button", { className: "halo-act", onClick: () => setCompactMode(true), title: "Collapse", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "chevron-down", size: 15 }) }),
-                /* @__PURE__ */ jsx2("span", { className: "halo-act-sep" }),
+                /* @__PURE__ */ jsx2(
+                  "button",
+                  {
+                    className: "halo-act",
+                    onClick: () => setCompactMode(true),
+                    title: compactStyle === "monitor" ? "Collapse to mini computer" : compactStyle === "rail" ? "Collapse to side rail" : "Collapse to pill",
+                    type: "button",
+                    children: /* @__PURE__ */ jsx2(Icon, { name: compactStyle === "rail" ? "chevron-right" : "chevron-down", size: 15 })
+                  }
+                ),
+                /* @__PURE__ */ jsx2(
+                  "button",
+                  {
+                    "aria-expanded": menu ? "true" : "false",
+                    "aria-haspopup": "menu",
+                    className: "halo-act",
+                    "data-on": menu ? "true" : void 0,
+                    onClick: () => setMenu((current) => !current),
+                    title: "More",
+                    type: "button",
+                    children: /* @__PURE__ */ jsx2(Icon, { name: "dots", size: 15 })
+                  }
+                ),
                 /* @__PURE__ */ jsx2("button", { className: "halo-act", "data-danger": "true", onClick: onHide, title: "Hide the window", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "close", size: 15 }) })
-              ] }) })
-            ]
+              ] }) }),
+              menu && !compact ? /* @__PURE__ */ jsxs2("div", { className: "halo-menu", ref: menuRef, role: "menu", children: [
+                /* @__PURE__ */ jsxs2(
+                  "button",
+                  {
+                    className: "halo-menu-item",
+                    onClick: () => {
+                      setCompactMode(true);
+                      setMenu(false);
+                    },
+                    role: "menuitem",
+                    type: "button",
+                    children: [
+                      /* @__PURE__ */ jsx2(Icon, { name: "chevron-down", size: 13 }),
+                      /* @__PURE__ */ jsx2("span", { children: "Collapse window" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxs2(
+                  "button",
+                  {
+                    className: "halo-menu-item",
+                    onClick: () => {
+                      session.openInWorkspace();
+                      setMenu(false);
+                    },
+                    role: "menuitem",
+                    type: "button",
+                    children: [
+                      /* @__PURE__ */ jsx2(Icon, { name: "external", size: 13 }),
+                      /* @__PURE__ */ jsx2("span", { children: "Open in workspace" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxs2(
+                  "button",
+                  {
+                    className: "halo-menu-item",
+                    onClick: () => {
+                      dockRail();
+                      setMenu(false);
+                    },
+                    role: "menuitem",
+                    type: "button",
+                    children: [
+                      /* @__PURE__ */ jsx2(Icon, { name: "chevron-right", size: 13 }),
+                      /* @__PURE__ */ jsx2("span", { children: "Dock to side rail" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsx2("span", { className: "halo-menu-sep" }),
+                /* @__PURE__ */ jsx2("span", { className: "halo-menu-label", children: "When collapsed" }),
+                /* @__PURE__ */ jsxs2("div", { className: "halo-seg", role: "group", "aria-label": "Collapsed style", children: [
+                  /* @__PURE__ */ jsx2(
+                    "button",
+                    {
+                      "data-on": compactStyle === "monitor" ? "true" : "false",
+                      onClick: () => setCompactStyle("monitor"),
+                      type: "button",
+                      children: "Mini"
+                    }
+                  ),
+                  /* @__PURE__ */ jsx2(
+                    "button",
+                    {
+                      "data-on": compactStyle === "pill" ? "true" : "false",
+                      onClick: () => setCompactStyle("pill"),
+                      type: "button",
+                      children: "Pill"
+                    }
+                  ),
+                  /* @__PURE__ */ jsx2(
+                    "button",
+                    {
+                      "data-on": compactStyle === "rail" ? "true" : "false",
+                      onClick: () => setCompactStyle("rail"),
+                      type: "button",
+                      children: "Rail"
+                    }
+                  )
+                ] }),
+                /* @__PURE__ */ jsxs2("label", { className: "halo-menu-check", children: [
+                  /* @__PURE__ */ jsx2("input", { checked: auto, onChange: (event) => setAutoMode(event.target.checked), type: "checkbox" }),
+                  /* @__PURE__ */ jsx2("span", { children: "Pop out for screen tools" })
+                ] }),
+                /* @__PURE__ */ jsxs2("label", { className: "halo-menu-check", children: [
+                  /* @__PURE__ */ jsx2("input", { checked: snap, onChange: (event) => setSnapMode(event.target.checked), type: "checkbox" }),
+                  /* @__PURE__ */ jsx2("span", { children: "Snap to edges" })
+                ] }),
+                /* @__PURE__ */ jsxs2("span", { className: "halo-menu-stamp", children: [
+                  BUILD,
+                  " \xB7 ",
+                  session.name
+                ] })
+              ] }) : null
+            ] })
           }
         ),
         busy ? /* @__PURE__ */ jsx2("div", { className: "halo-sweep" }) : null,
@@ -2042,8 +2617,8 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
               children: [
                 /* @__PURE__ */ jsx2(Icon, { name: item.icon, size: 12 }),
                 /* @__PURE__ */ jsx2("span", { children: item.label }),
-                item.id === "screen" && tab !== "screen" && screenFeed.phase === "live" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "live" }) : null,
-                item.id === "screen" && tab !== "screen" && screenFeed.phase === "waking" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "wake" }) : null,
+                item.id === "screen" && tab !== "screen" && screenPhaseValue === "live" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "live" }) : null,
+                item.id === "screen" && tab !== "screen" && screenPhaseValue === "waking" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "wake" }) : null,
                 item.id === "console" && consoleFeed.unread > 0 && tab !== "console" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "unread" }) : null
               ]
             },
@@ -2051,81 +2626,88 @@ function HaloView({ session, onHide, defaultTab = "chat", preview }) {
           )),
           /* @__PURE__ */ jsx2("span", { className: "halo-tabs-spacer" })
         ] }) : null,
-        /* @__PURE__ */ jsx2("div", { className: "halo-body", "data-tab": tab, children: tab === "chat" ? /* @__PURE__ */ jsxs2(Fragment, { children: [
-          session.loading && !hasThread ? /* @__PURE__ */ jsxs2("div", { className: "halo-skeleton", style: { padding: "14px 16px" }, children: [
-            /* @__PURE__ */ jsx2("i", {}),
-            /* @__PURE__ */ jsx2("i", {}),
-            /* @__PURE__ */ jsx2("i", {}),
-            /* @__PURE__ */ jsx2("i", {})
-          ] }) : !hasThread ? /* @__PURE__ */ jsx2(Empty, { name: session.name, onChip: useChip, profile: session.profile }) : /* @__PURE__ */ jsxs2("div", { className: "halo-scroll", onScroll, ref: scrollRef, children: [
-            session.trimmed ? /* @__PURE__ */ jsx2("div", { className: "halo-early", children: "Earlier messages not shown" }) : null,
-            /* @__PURE__ */ jsxs2("div", { className: "halo-thread", children: [
-              session.messages.map((message) => /* @__PURE__ */ jsx2(Message, { message }, message.key)),
-              busy && session.activity?.kind !== "tool" && !(last && last.role === "assistant" && last.streaming && last.text) ? /* @__PURE__ */ jsx2(Thinking, { label: "Thinking" }) : null
-            ] })
-          ] }),
-          session.todos.length && busy ? /* @__PURE__ */ jsx2(PlanStrip, { todos: session.todos }) : null,
-          session.error ? /* @__PURE__ */ jsxs2("div", { className: "halo-error", children: [
-            /* @__PURE__ */ jsx2(Icon, { name: "alert", size: 12, style: { marginTop: 1, flex: "none" } }),
-            /* @__PURE__ */ jsx2("span", { children: session.error })
-          ] }) : null,
-          session.historyError && !hasThread ? /* @__PURE__ */ jsx2("div", { className: "halo-note", children: "History is not available for this chat \u2014 live messages still arrive here." }) : null,
-          /* @__PURE__ */ jsxs2("div", { className: "halo-composer", children: [
-            /* @__PURE__ */ jsxs2("div", { className: "halo-well", children: [
-              /* @__PURE__ */ jsx2(
-                "textarea",
-                {
-                  "aria-label": `Message ${session.name}`,
-                  className: "halo-input",
-                  onChange: (event) => {
-                    setValue(event.target.value);
-                    grow();
-                  },
-                  onKeyDown,
-                  placeholder: `Message ${session.name}\u2026`,
-                  ref: inputRef,
-                  rows: 1,
-                  spellCheck: true,
-                  value
-                }
-              ),
-              /* @__PURE__ */ jsx2(
-                "button",
-                {
-                  className: "halo-send",
-                  disabled: !value.trim(),
-                  onClick: () => void submit(),
-                  title: "Send",
-                  type: "button",
-                  children: /* @__PURE__ */ jsx2(Icon, { name: "arrow-up", size: 14 })
-                }
-              )
+        /* @__PURE__ */ jsxs2("div", { className: "halo-body", "data-tab": tab, children: [
+          tab === "chat" ? /* @__PURE__ */ jsxs2(Fragment, { children: [
+            session.loading && !hasThread ? /* @__PURE__ */ jsxs2("div", { className: "halo-skeleton", style: { padding: "14px 16px" }, children: [
+              /* @__PURE__ */ jsx2("i", {}),
+              /* @__PURE__ */ jsx2("i", {}),
+              /* @__PURE__ */ jsx2("i", {}),
+              /* @__PURE__ */ jsx2("i", {})
+            ] }) : !hasThread ? /* @__PURE__ */ jsx2(Empty, { name: session.name, onChip: useChip, profile: session.profile }) : /* @__PURE__ */ jsxs2("div", { className: "halo-scroll", onScroll, ref: scrollRef, children: [
+              session.trimmed ? /* @__PURE__ */ jsx2("div", { className: "halo-early", children: "Earlier messages not shown" }) : null,
+              /* @__PURE__ */ jsxs2("div", { className: "halo-thread", children: [
+                session.messages.map((message) => /* @__PURE__ */ jsx2(Message, { message }, message.key)),
+                busy && session.activity?.kind !== "tool" && !(last && last.role === "assistant" && last.streaming && last.text) ? /* @__PURE__ */ jsx2(Thinking, { label: "Thinking" }) : null
+              ] })
             ] }),
-            /* @__PURE__ */ jsxs2("div", { className: "halo-meta", children: [
-              /* @__PURE__ */ jsx2("span", { className: "halo-model", children: model ? /* @__PURE__ */ jsx2(Fragment, { children: /* @__PURE__ */ jsx2("b", { children: model }) }) : /* @__PURE__ */ jsx2("b", { children: "ready" }) }),
-              /* @__PURE__ */ jsxs2("span", { className: "halo-meter", "data-hot": contextPercent !== null && contextPercent >= 80 ? "true" : "false", children: [
-                busy ? /* @__PURE__ */ jsxs2("button", { className: "halo-stop", onClick: () => void session.stop(), type: "button", children: [
-                  /* @__PURE__ */ jsx2(Icon, { name: "stop", size: 8 }),
-                  "Stop"
-                ] }) : null,
-                contextPercent !== null && contextPercent > 0 ? /* @__PURE__ */ jsxs2("span", { title: "Context window used", children: [
-                  Math.round(contextPercent),
-                  "% context"
-                ] }) : null
+            session.todos.length && busy ? /* @__PURE__ */ jsx2(PlanStrip, { todos: session.todos }) : null,
+            session.error ? /* @__PURE__ */ jsxs2("div", { className: "halo-error", children: [
+              /* @__PURE__ */ jsx2(Icon, { name: "alert", size: 12, style: { marginTop: 1, flex: "none" } }),
+              /* @__PURE__ */ jsx2("span", { children: session.error })
+            ] }) : null,
+            session.historyError && !hasThread ? /* @__PURE__ */ jsx2("div", { className: "halo-note", children: "History is not available for this chat \u2014 live messages still arrive here." }) : null,
+            /* @__PURE__ */ jsxs2("div", { className: "halo-composer", children: [
+              /* @__PURE__ */ jsxs2("div", { className: "halo-well", children: [
+                /* @__PURE__ */ jsx2(
+                  "textarea",
+                  {
+                    "aria-label": `Message ${session.name}`,
+                    className: "halo-input",
+                    onChange: (event) => {
+                      setValue(event.target.value);
+                      grow();
+                    },
+                    onKeyDown,
+                    placeholder: `Message ${session.name}\u2026`,
+                    ref: inputRef,
+                    rows: 1,
+                    spellCheck: true,
+                    value
+                  }
+                ),
+                /* @__PURE__ */ jsx2(
+                  "button",
+                  {
+                    className: "halo-send",
+                    disabled: !value.trim(),
+                    onClick: () => void submit(),
+                    title: "Send",
+                    type: "button",
+                    children: /* @__PURE__ */ jsx2(Icon, { name: "arrow-up", size: 14 })
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ jsxs2("div", { className: "halo-meta", children: [
+                /* @__PURE__ */ jsx2("span", { className: "halo-model", children: model ? /* @__PURE__ */ jsx2(Fragment, { children: /* @__PURE__ */ jsx2("b", { children: model }) }) : /* @__PURE__ */ jsx2("b", { children: "ready" }) }),
+                /* @__PURE__ */ jsxs2("span", { className: "halo-meter", "data-hot": contextPercent !== null && contextPercent >= 80 ? "true" : "false", children: [
+                  busy ? /* @__PURE__ */ jsxs2("button", { className: "halo-stop", onClick: () => void session.stop(), type: "button", children: [
+                    /* @__PURE__ */ jsx2(Icon, { name: "stop", size: 8 }),
+                    "Stop"
+                  ] }) : null,
+                  contextPercent !== null && contextPercent > 0 ? /* @__PURE__ */ jsxs2("span", { title: "Context window used", children: [
+                    Math.round(contextPercent),
+                    "% context"
+                  ] }) : null
+                ] })
               ] })
             ] })
-          ] })
-        ] }) : tab === "screen" ? /* @__PURE__ */ jsx2(
-          ScreenPanel,
-          {
-            auto,
-            feed: screenFeed,
-            onAuto: setAutoMode,
-            onFocus: toggleFocus,
-            onRetry: () => setRetryKey((key) => key + 1),
-            session
-          }
-        ) : tab === "console" ? /* @__PURE__ */ jsx2(ConsolePanel, { feed: consoleFeed, session }) : /* @__PURE__ */ jsx2(PreviewPanel, { initial: preview, session }) }),
+          ] }) : tab === "screen" ? /* @__PURE__ */ jsx2(
+            ScreenPanel,
+            {
+              active: !pageHidden,
+              auto,
+              connectionId: session.connectionId,
+              fixture: screenFixture,
+              onAuto: setAutoMode,
+              onRetry: () => setRetryKey((key) => key + 1),
+              profile: session.profile,
+              retryKey,
+              session
+            }
+          ) : tab === "console" ? /* @__PURE__ */ jsx2(ConsolePanel, { feed: consoleFeed, session }) : null,
+          docsReady ? /* @__PURE__ */ jsx2("div", { className: "halo-pane halo-docs-pane", "data-active": tab === "docs" ? "true" : "false", hidden: tab !== "docs", children: /* @__PURE__ */ jsx2(DocsPanel, { onPreview: () => selectTab("preview"), session }) }) : null,
+          previewReady ? /* @__PURE__ */ jsx2("div", { className: "halo-pane halo-preview-pane", "data-active": tab === "preview" ? "true" : "false", hidden: tab !== "preview", children: /* @__PURE__ */ jsx2(PreviewPanel, { active: tab === "preview", initial: preview, session }) }) : null
+        ] }),
         !compact ? ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((edge) => /* @__PURE__ */ jsx2(
           "span",
           {
@@ -2976,7 +3558,390 @@ var CSS = String.raw`
 @keyframes halo-wave { 0%, 100% { transform: scaleY(0.32); } 50% { transform: scaleY(1); } }
 @keyframes halo-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 
+
+/* ── v2.1: quiet chrome + dockable surfaces ─────────────────────────────── */
+.halo-card {
+  --halo-tint: var(--dt-primary, var(--dt-primary-solid, var(--ui-accent, #5b8aff)));
+  --halo-line: color-mix(in oklab, var(--ui-text-primary, #ededed) 10%, transparent);
+  --halo-line-strong: color-mix(in oklab, var(--ui-text-primary, #ededed) 18%, transparent);
+  --halo-ink: var(--dt-foreground, var(--ui-text-primary, #ededed));
+  --halo-ink-2: var(--dt-muted-foreground, var(--ui-text-secondary, #b4b4b8));
+  --halo-ink-3: color-mix(in oklab, var(--dt-muted-foreground, var(--ui-text-secondary, #b4b4b8)) 78%, transparent);
+  --halo-ink-4: color-mix(in oklab, var(--dt-muted-foreground, var(--ui-text-secondary, #b4b4b8)) 52%, transparent);
+  --halo-surface: color-mix(in oklab, var(--dt-card, var(--ui-bg-elevated, #1b1b1e)) 97%, transparent);
+  --halo-well: color-mix(in oklab, var(--ui-bg-input, #232326) 82%, transparent);
+  background-image:
+    linear-gradient(180deg, color-mix(in oklab, var(--halo-ink) 4%, transparent), transparent 96px),
+    radial-gradient(110% 52% at 0% 0%, color-mix(in oklab, var(--halo-tint) 7%, transparent), transparent 64%);
+  box-shadow:
+    0 28px 64px -30px color-mix(in oklab, var(--ui-base, #111) 30%, transparent),
+    0 10px 26px -22px color-mix(in oklab, var(--ui-base, #111) 20%, transparent),
+    0 0 0 1px color-mix(in oklab, var(--halo-tint) 8%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--halo-ink) 7%, transparent);
+}
+.halo-head { height: 48px; min-height: 48px; padding: 0 8px 0 12px; gap: 9px; }
+.halo-actions { gap: 1px; margin-left: 2px; padding-left: 0; border-left: 0; }
+.halo-act { width: 26px; height: 26px; border-radius: 6px; }
+.halo-act[data-on="true"] { background: color-mix(in oklab, var(--halo-ink) 5%, transparent); }
+.halo-orb { width: 28px; height: 28px; }
+.halo-id { gap: 1px; }
+.halo-name { font-size: 12.5px; font-weight: 600; letter-spacing: -0.006em; }
+.halo-status { gap: 5px; font-size: 10.5px; }
+.halo-status-text { color: var(--halo-ink-3); }
+.halo-dot { width: 4px; height: 4px; }
+.halo-elapsed { font-size: 9.5px; color: var(--halo-ink-3); }
+.halo-sweep { top: 47px; }
+.halo-dragpill { top: 3px; opacity: .45; }
+
+.halo-tabs { height: 32px; min-height: 32px; padding: 0 6px; gap: 1px; }
+.halo-tab { height: 24px; padding: 0 7px; gap: 5px; border: 0; border-radius: 6px; font-size: 10px; color: var(--halo-ink-3); }
+.halo-tab:hover { color: var(--halo-ink); background: color-mix(in oklab, var(--halo-ink) 4%, transparent); }
+.halo-tab[data-on="true"] {
+  color: var(--halo-ink);
+  font-weight: 600;
+  background: color-mix(in oklab, var(--halo-ink) 5%, transparent);
+  border-color: transparent;
+  box-shadow: none;
+}
+.halo-tab[data-on="true"] svg { color: var(--halo-tint); }
+.halo-tab svg { opacity: .78; }
+.halo-card[data-narrow="true"] .halo-tab { gap: 4px; padding: 0 5px; font-size: 9.25px; }
+.halo-card[data-narrow="true"] .halo-tab svg { width: 11px; height: 11px; }
+
+.halo-act:focus-visible,
+.halo-tab:focus-visible,
+.halo-menu-item:focus-visible,
+.halo-seg button:focus-visible,
+.halo-menu-check input:focus-visible,
+.halo-docs-pick:focus-visible,
+.halo-docs-web:focus-visible,
+.halo-rail:focus-visible,
+.halo-monitor-expand:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--halo-tint) 55%, transparent);
+  outline-offset: 1px;
+}
+
+/* ── menu ───────────────────────────────────────────────────────────────── */
+.halo-menu {
+  position: absolute;
+  top: 44px;
+  right: 7px;
+  z-index: 12;
+  width: 224px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--halo-line);
+  border-radius: 11px;
+  background: color-mix(in oklab, var(--halo-surface) 98%, transparent);
+  box-shadow: 0 22px 48px -26px color-mix(in oklab, var(--ui-base, #111) 42%, transparent), 0 4px 12px -8px color-mix(in oklab, var(--ui-base, #111) 25%, transparent);
+  animation: halo-menu-in 130ms ease-out both;
+}
+@keyframes halo-menu-in { from { opacity: 0; transform: translateY(-3px) scale(.99); } to { opacity: 1; transform: none; } }
+.halo-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--halo-ink-2);
+  font: inherit;
+  font-size: 10.75px;
+  text-align: left;
+  cursor: pointer;
+}
+.halo-menu-item:hover { color: var(--halo-ink); background: color-mix(in oklab, var(--halo-ink) 5%, transparent); }
+.halo-menu-item svg { flex: none; color: var(--halo-ink-3); }
+.halo-menu-sep { height: 1px; margin: 4px 5px; background: var(--halo-line); }
+.halo-menu-label { padding: 5px 8px 3px; font-size: 8.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--halo-ink-4); }
+.halo-seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--halo-line); border-radius: 7px; background: color-mix(in oklab, var(--halo-ink) 3%, transparent); }
+.halo-seg button { flex: 1; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--halo-ink-3); font: inherit; font-size: 9.75px; cursor: pointer; }
+.halo-seg button:hover { color: var(--halo-ink); }
+.halo-seg button[data-on="true"] { background: color-mix(in oklab, var(--halo-ink) 7%, transparent); color: var(--halo-ink); font-weight: 600; }
+.halo-menu-check { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px; color: var(--halo-ink-2); font-size: 10.75px; cursor: pointer; }
+.halo-menu-check input { width: 12px; height: 12px; margin: 0; accent-color: var(--halo-tint); }
+.halo-menu-stamp { margin-top: 4px; padding: 5px 8px 3px; border-top: 1px solid var(--halo-line); font-family: var(--dt-font-mono, monospace); font-size: 8.5px; color: var(--halo-ink-4); }
+
+/* ── mini computer (collapsed monitor) ──────────────────────────────────── */
+.halo-card[data-compact-style="monitor"] { padding: 8px 10px 0; border-radius: 16px; }
+.halo-card[data-compact-style="monitor"] .halo-head { height: 100%; min-height: 100%; padding: 0; display: block; cursor: pointer; }
+.halo-monitor { height: 100%; display: flex; flex-direction: column; }
+.halo-monitor-screen {
+  position: relative;
+  height: 114px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 8px;
+  background: radial-gradient(120% 90% at 50% 0%, #1b1b21, #08080a 74%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .07),
+    inset 0 0 28px rgba(0, 0, 0, .65),
+    0 1px 0 rgba(255, 255, 255, .05);
+}
+.halo-monitor-screen[data-busy="true"] { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--halo-tint) 35%, transparent), inset 0 0 28px rgba(0, 0, 0, .65), 0 0 22px -6px color-mix(in oklab, var(--halo-tint) 25%, transparent); }
+.halo-monitor-frame { width: 100%; height: 100%; display: block; object-fit: cover; filter: saturate(.92) contrast(1.03); }
+.halo-monitor-boot { display: grid; place-items: center; height: 100%; }
+.halo-monitor-glare { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(145deg, rgba(255,255,255,.11), transparent 34%); }
+.halo-monitor-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border-radius: 99px;
+  background: rgba(8, 8, 10, .62);
+  color: #f4f4f5;
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 7.25px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.halo-monitor-badge i { width: 4px; height: 4px; border-radius: 50%; }
+.halo-monitor-badge i[data-tone="working"] { background: var(--halo-tint); animation: halo-pulse 1.4s ease-in-out infinite; }
+.halo-monitor-badge i[data-tone="screen"] { background: #6bd586; }
+.halo-monitor-badge i[data-tone="ready"] { background: #9a9aa2; }
+.halo-monitor-progress { position: absolute; left: 8px; right: 8px; bottom: 6px; height: 2px; overflow: hidden; border-radius: 2px; background: rgba(255,255,255,.12); }
+.halo-monitor-progress::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 2px; background: var(--halo-tint); animation: halo-sweep 1.4s ease-in-out infinite; }
+.halo-monitor-chin { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 2px; }
+.halo-monitor-cam { width: 3px; height: 3px; flex: none; border-radius: 50%; background: var(--halo-ink-4); }
+.halo-monitor-name { flex: none; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 600; color: var(--halo-ink); }
+.halo-monitor-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.25px; color: var(--halo-ink-3); }
+.halo-monitor-expand {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--halo-ink-3);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 120ms ease, transform 120ms ease, background-color 120ms ease;
+  cursor: pointer;
+}
+.halo-card:hover .halo-monitor-expand { opacity: 1; transform: none; }
+.halo-monitor-expand:hover { background: color-mix(in oklab, var(--halo-ink) 1%, transparent); color: var(--halo-ink); }
+.halo-monitor-neck { width: 7px; height: 5px; margin: auto auto 0; border-radius: 0 0 3px 3px; background: color-mix(in oklab, var(--halo-ink) 12%, transparent); }
+.halo-monitor-base { width: 62px; height: 4px; flex: none; margin: 0 auto; border-radius: 99px; background: color-mix(in oklab, var(--halo-ink) 16%, transparent); box-shadow: 0 1px 0 color-mix(in oklab, var(--halo-ink) 5%, transparent); }
+
+/* ── side rail (docked) ──────────────────────────────────────────────────── */
+.halo-card[data-compact-style="rail"] { padding: 0; border-right: 0; border-radius: 12px 0 0 12px; }
+.halo-card[data-compact-style="rail"] .halo-head { height: 100%; min-height: 100%; padding: 0; display: block; cursor: pointer; }
+.halo-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 8px 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--halo-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.halo-rail:hover { background: color-mix(in oklab, var(--halo-tint) 5%, transparent); }
+.halo-rail-orb { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; }
+.halo-rail-label { writing-mode: vertical-rl; font-family: var(--dt-font-mono, monospace); font-size: 6.5px; font-weight: 600; letter-spacing: .22em; color: var(--halo-ink-3); }
+.halo-rail-screen { position: relative; display: grid; place-items: center; width: 30px; height: 20px; overflow: hidden; border-radius: 3px; background: #0b0b0e; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.halo-rail-screen img { width: 100%; height: 100%; object-fit: cover; }
+.halo-rail-screen i { width: 9px; height: 1px; border-radius: 1px; background: rgba(255,255,255,.18); }
+.halo-rail-screen[data-busy="true"] { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--halo-tint) 42%, transparent), 0 0 12px -4px color-mix(in oklab, var(--halo-tint) 40%, transparent); }
+.halo-rail-state { display: flex; align-items: center; gap: 3px; }
+.halo-rail-state i { width: 4px; height: 4px; border-radius: 50%; }
+.halo-rail-state i[data-tone="busy"] { background: var(--halo-tint); animation: halo-pulse 1.6s ease-in-out infinite; }
+.halo-rail-state i[data-tone="idle"] { background: #6bd586; }
+.halo-rail-state span { display: none; }
+.halo-rail-open { display: grid; place-items: center; margin-top: auto; width: 18px; height: 18px; border-radius: 5px; color: var(--halo-ink-4); }
+.halo-rail:hover .halo-rail-open { color: var(--halo-tint); background: color-mix(in oklab, var(--halo-tint) 8%, transparent); }
+
+/* ── docs / local document viewer ────────────────────────────────────────── */
+.halo-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.halo-pane[hidden] { display: none !important; }
+.halo-pane > .halo-preview, .halo-pane > .halo-docs { flex: 1; min-height: 0; }
+.halo-docs { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.halo-docs-bar { display: flex; align-items: center; gap: 7px; height: 38px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--halo-line); }
+.halo-docs-file { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--halo-ink-2); font-size: 10px; }
+.halo-docs-file svg { flex: none; color: var(--halo-ink-3); }
+.halo-docs-file b { max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--halo-ink); }
+.halo-docs-file span { color: var(--halo-ink-4); font-family: var(--dt-font-mono, monospace); font-size: 8.5px; }
+.halo-docs-spacer { flex: 1; }
+.halo-docs-seg { display: flex; gap: 1px; padding: 2px; border: 1px solid var(--halo-line); border-radius: 6px; }
+.halo-docs-seg button { height: 19px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--halo-ink-3); font: inherit; font-size: 9px; cursor: pointer; }
+.halo-docs-seg button[data-on="true"] { background: color-mix(in oklab, var(--halo-ink) 6%, transparent); color: var(--halo-ink); }
+.halo-docs-scroll { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px 20px; color: var(--halo-ink-2); font-size: 11.5px; line-height: 1.62; }
+.halo-docs-scroll .halo-md { color: var(--halo-ink-2); }
+.halo-docs-scroll .halo-md h1, .halo-docs-scroll .halo-md h2, .halo-docs-scroll .halo-md h3, .halo-docs-scroll .halo-md h4 { color: var(--halo-ink); letter-spacing: -.01em; }
+.halo-docs-scroll .halo-md h1 { font-size: 1.34em; }
+.halo-docs-scroll .halo-md h2 { font-size: 1.14em; }
+.halo-docs-scroll .halo-md a { color: var(--halo-tint); text-decoration: none; }
+.halo-docs-scroll .halo-md a:hover { text-decoration: underline; }
+.halo-docs-source { margin: 0; font-family: var(--dt-font-mono, monospace); font-size: 9.75px; line-height: 1.65; color: var(--halo-ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.halo-docs-foot { display: flex; align-items: center; gap: 8px; height: 24px; min-height: 24px; padding: 0 10px; border-top: 1px solid var(--halo-line); color: var(--halo-ink-4); font-size: 8.5px; font-family: var(--dt-font-mono, monospace); }
+.halo-docs-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; max-width: 300px; margin: auto; padding: 20px; text-align: center; }
+.halo-docs-empty-icon { display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 10px; border-radius: 10px; border: 1px solid var(--halo-line); background: color-mix(in oklab, var(--halo-ink) 3%, transparent); color: var(--halo-ink-3); }
+.halo-docs-empty b { color: var(--halo-ink); font-size: 12px; font-weight: 600; }
+.halo-docs-empty p { margin: 5px 0 12px; color: var(--halo-ink-3); font-size: 10.5px; line-height: 1.55; }
+.halo-docs-pick { height: 26px; padding: 0 12px; border: 1px solid color-mix(in oklab, var(--halo-tint) 30%, transparent); border-radius: 7px; background: color-mix(in oklab, var(--halo-tint) 9%, transparent); color: var(--halo-ink); font: inherit; font-size: 10px; font-weight: 600; cursor: pointer; }
+.halo-docs-pick:hover { border-color: color-mix(in oklab, var(--halo-tint) 52%, transparent); background: color-mix(in oklab, var(--halo-tint) 13%, transparent); }
+.halo-docs-hint { margin-top: 7px; font-family: var(--dt-font-mono, monospace); font-size: 8px; color: var(--halo-ink-4); }
+.halo-docs-web { margin-top: 12px; border: 0; background: transparent; color: var(--halo-ink-4); font: inherit; font-size: 9px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.halo-docs-web:hover { color: var(--halo-ink-2); }
+.halo-docs-error { position: absolute; left: 10px; right: 10px; bottom: 28px; padding: 5px 7px; border-radius: 5px; background: color-mix(in oklab, var(--ui-red, #cf2d56) 10%, transparent); color: var(--ui-red, #cf2d56); font-size: 9px; }
+.halo-docs-drop { position: absolute; inset: 8px; display: grid; place-items: center; border: 1px dashed color-mix(in oklab, var(--halo-tint) 55%, transparent); border-radius: 10px; background: color-mix(in oklab, var(--halo-surface) 88%, transparent); color: var(--halo-tint); font-size: 10px; font-weight: 600; pointer-events: none; }
+
+/* ── inline video + picture in picture ───────────────────────────────────── */
+.halo-video-wrap { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; background: #070709; }
+.halo-video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
+.halo-video-badge { position: absolute; top: 9px; left: 9px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 4px; background: rgba(6,6,8,.66); color: #f2f2f4; font-family: var(--dt-font-mono, monospace); font-size: 8px; letter-spacing: .08em; text-transform: uppercase; }
+.halo-preview-live { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-green, #0f6d4a); font-family: var(--dt-font-mono, monospace); font-size: 8px; }
+.halo-preview-live::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+
+
+/* ── v2.1 polish pass: stand, dock, docs reading surface ─────────────────── */
+.halo-monitor-neck {
+  width: 14px;
+  height: 8px;
+  margin: 6px auto 0;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--halo-ink) 20%, transparent), color-mix(in oklab, var(--halo-ink) 9%, transparent));
+  clip-path: polygon(30% 0, 70% 0, 100% 100%, 0 100%);
+}
+.halo-monitor-base {
+  width: 60px;
+  height: 5px;
+  margin: 0 auto;
+  border-radius: 99px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--halo-ink) 20%, transparent), color-mix(in oklab, var(--halo-ink) 10%, transparent));
+  box-shadow: 0 2px 5px -2px color-mix(in oklab, var(--ui-base, #111) 45%, transparent), inset 0 1px 0 color-mix(in oklab, var(--halo-ink) 10%, transparent);
+}
+
+.halo-rail { gap: 7px; padding: 10px 5px 8px; align-items: center; }
+.halo-rail-orb { width: 26px; height: 26px; }
+.halo-rail-name { max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--halo-ink); font-size: 9.25px; font-weight: 650; letter-spacing: -.01em; }
+.halo-rail-kicker { margin-top: -4px; font-family: var(--dt-font-mono, monospace); font-size: 6.5px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--halo-ink-4); }
+.halo-rail-screen { width: 48px; height: 30px; border-radius: 4px; }
+.halo-rail-state { gap: 4px; margin-top: 1px; }
+.halo-rail-state span { display: inline; color: var(--halo-ink-3); font-family: var(--dt-font-mono, monospace); font-size: 6.75px; letter-spacing: .05em; text-transform: uppercase; }
+.halo-rail-open { width: 20px; height: 20px; border: 1px solid var(--halo-line); border-radius: 6px; background: color-mix(in oklab, var(--halo-ink) 3%, transparent); }
+
+.halo-docs-clear { height: 19px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--halo-ink-4); font: inherit; font-size: 8.5px; cursor: pointer; }
+.halo-docs-clear:hover { color: var(--halo-ink); background: color-mix(in oklab, var(--halo-ink) 5%, transparent); }
+.halo-docs { isolation: isolate; }
+.halo-docs[data-doc="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 24px; height: 20px; background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--halo-surface) 92%, transparent)); pointer-events: none; z-index: 2; }
+.halo-docs-scroll { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--halo-ink) 22%, transparent) transparent; }
+.halo-docs-scroll::-webkit-scrollbar { width: 7px; }
+.halo-docs-scroll::-webkit-scrollbar-track { background: transparent; }
+.halo-docs-scroll::-webkit-scrollbar-thumb { border-radius: 99px; background: color-mix(in oklab, var(--halo-ink) 20%, transparent); }
+.halo-docs-scroll::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--halo-ink) 32%, transparent); }
+.halo-docs-body { max-width: 70ch; margin: 0 auto; }
+.halo-docs-body > .halo-md:first-child { margin-top: 0; }
+.halo-doc-table-wrap { width: 100%; margin: 8px 0 12px; overflow-x: auto; border: 1px solid var(--halo-line); border-radius: 8px; }
+.halo-doc-table { width: 100%; border-collapse: collapse; font-size: 10px; line-height: 1.45; color: var(--halo-ink-2); }
+.halo-doc-table th { padding: 6px 9px; border-bottom: 1px solid var(--halo-line); background: color-mix(in oklab, var(--halo-ink) 3%, transparent); color: var(--halo-ink); font-size: 8.5px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; text-align: left; white-space: nowrap; }
+.halo-doc-table td { padding: 6px 9px; border-bottom: 1px solid color-mix(in oklab, var(--halo-ink) 6%, transparent); vertical-align: top; }
+.halo-doc-table tbody tr:last-child td { border-bottom: 0; }
+.halo-doc-table tbody tr:hover td { background: color-mix(in oklab, var(--halo-tint) 3%, transparent); }
+
+/* The resize affordance is on hover; at rest the footer stays quiet. */
+.halo-grip[data-edge="se"]::after { opacity: 0; transition: opacity 140ms ease; }
+.halo-card:hover .halo-grip[data-edge="se"]::after { opacity: .55; }
+.halo-menu { width: 232px; }
+
+
+/* ── v2.1 final contrast + affordances ───────────────────────────────────── */
+.halo-card {
+  --halo-line: color-mix(in oklab, var(--ui-text-primary, #ededed) 12%, transparent);
+  --halo-line-strong: color-mix(in oklab, var(--ui-text-primary, #ededed) 21%, transparent);
+  --halo-surface: var(--dt-card, var(--ui-bg-elevated, #1b1b1e));
+  background-color: var(--halo-surface);
+  border-color: var(--halo-line);
+  box-shadow:
+    0 36px 84px -30px color-mix(in oklab, var(--ui-base, #111) 42%, transparent),
+    0 12px 30px -22px color-mix(in oklab, var(--ui-base, #111) 28%, transparent),
+    0 0 0 1px color-mix(in oklab, var(--ui-base, #111) 6%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--halo-ink) 9%, transparent);
+}
+.halo-tab { color: var(--halo-ink-2); position: relative; }
+.halo-tab[data-on="true"] { background: color-mix(in oklab, var(--halo-ink) 7%, transparent); color: var(--halo-ink); }
+.halo-tab[data-on="true"]::after { content: ""; position: absolute; left: 7px; right: 7px; bottom: -4px; height: 2px; border-radius: 2px; background: var(--halo-tint); }
+.halo-status, .halo-status-text { color: var(--halo-ink-2); }
+.halo-dragpill { opacity: .64; }
+.halo-grip[data-edge="se"]::after { opacity: .22; }
+.halo-card:hover .halo-grip[data-edge="se"]::after { opacity: .58; }
+
+.halo-monitor-neck { width: 16px; height: 8px; margin: 5px auto 0; background: linear-gradient(180deg, color-mix(in oklab, var(--halo-ink) 26%, transparent), color-mix(in oklab, var(--halo-ink) 12%, transparent)); }
+.halo-monitor-base { width: 72px; height: 6px; background: linear-gradient(180deg, color-mix(in oklab, var(--halo-ink) 26%, transparent), color-mix(in oklab, var(--halo-ink) 12%, transparent)); }
+
+.halo-rail { gap: 8px; padding: 10px 6px 8px; }
+.halo-rail-name { max-width: 60px; font-size: 9.5px; }
+.halo-rail-screen { width: 54px; height: 36px; }
+.halo-rail-screen svg { color: var(--halo-ink-3); opacity: .8; }
+.halo-rail-state { margin-top: 0; }
+.halo-rail-state span { color: var(--halo-ink-2); font-size: 7.25px; letter-spacing: .06em; }
+.halo-rail-open { width: 21px; height: 21px; }
+
+.halo-docs-clear { height: 20px; padding: 0 7px; border-radius: 5px; color: var(--halo-ink-3); font: inherit; font-size: 8.75px; cursor: pointer; }
+.halo-docs-clear:hover { color: var(--halo-ink); background: color-mix(in oklab, var(--halo-ink) 6%, transparent); }
+.halo-docs-more {
+  position: absolute;
+  right: 12px;
+  bottom: 30px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--halo-line);
+  border-radius: 99px;
+  background: color-mix(in oklab, var(--halo-surface) 92%, transparent);
+  box-shadow: 0 4px 12px -6px color-mix(in oklab, var(--ui-base, #111) 35%, transparent);
+  color: var(--halo-ink-2);
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 8.5px;
+  cursor: pointer;
+}
+.halo-docs-more:hover { border-color: color-mix(in oklab, var(--halo-tint) 40%, transparent); color: var(--halo-ink); }
+
+
+/* Docked rail: just the bot, its state, and a way back. */
+.halo-rail { gap: 9px; padding: 12px 6px 8px; }
+.halo-rail-name { max-width: 52px; font-size: 9.75px; }
+.halo-rail-state { margin-top: 0; gap: 4px; }
+.halo-rail-state span { text-transform: none; font-family: var(--dt-font-sans, inherit); font-size: 8px; letter-spacing: .01em; color: var(--halo-ink-2); }
+.halo-rail-open { width: 22px; height: 22px; }
+.halo-grip[data-edge="se"]::after { opacity: .38; }
+.halo-card:hover .halo-grip[data-edge="se"]::after { opacity: .7; }
+
+
+.halo-preview-pip { width: auto; padding: 0 6px; display: inline-flex; gap: 3px; font-family: var(--dt-font-mono, monospace); font-size: 8.5px; }
+.halo-preview-pip[data-on="true"] { color: var(--halo-tint); background: color-mix(in oklab, var(--halo-tint) 10%, transparent); }
+.halo-md p, .halo-md li { text-wrap: pretty; }
+.halo-docs-scroll { overflow-y: scroll; scrollbar-gutter: stable; }
+
+
+.halo-card[data-compact-style="rail"] { border-left: 2px solid color-mix(in oklab, var(--halo-tint) 26%, transparent); }
+.halo-seg button[data-on="true"] { background: color-mix(in oklab, var(--halo-tint) 10%, transparent); color: var(--halo-ink); }
+
 @media (prefers-reduced-motion: reduce) {
+
+
+
+
+
+
   .halo-card, .halo-msg, .halo-pop-ring, .halo-body[data-tab] > * { animation: none !important; }
   .halo-card[data-anim="true"] { transition: none !important; }
   .halo-orb::after, .halo-dot, .halo-sweep::after, .halo-spin, .halo-thinking .halo-dots i,
@@ -2996,7 +3961,6 @@ function installStyles(doc = typeof document === "undefined" ? null : document) 
 
 // src/index.jsx
 var ID = "halo";
-var BUILD = "v2.0.0";
 var PANES_AREA2 = SDK5.PANES_AREA || "panes";
 var PALETTE_AREA2 = SDK5.PALETTE_AREA || "palette";
 var ctx2 = null;

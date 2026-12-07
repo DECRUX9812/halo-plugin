@@ -18,3 +18,9 @@ const make = value =>
       }
 
 export const screenSignal = make(null)
+
+// The screen panel owns the live feed; the header and the mini computer read
+// these. Keeping the frame out of the card's own state is what stops a 1 fps
+// screen from re-rendering the whole window.
+export const screenPhase = make('idle')
+export const screenCache = make({ frame: null, at: 0, phase: 'idle' })

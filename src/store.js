@@ -11,7 +11,9 @@ export const DEFAULTS = {
   h: 600,
   right: 16,
   bottom: 44,
-  compact: false
+  compact: false,
+  compactStyle: 'monitor',
+  snap: true
 }
 
 export const LIMITS = {
@@ -41,7 +43,9 @@ export function loadLayout() {
     h: finite(raw.h, DEFAULTS.h),
     right: finite(raw.right, DEFAULTS.right),
     bottom: finite(raw.bottom, DEFAULTS.bottom),
-    compact: raw.compact === true
+    compact: raw.compact === true,
+    compactStyle: raw.compactStyle === 'pill' || raw.compactStyle === 'rail' ? raw.compactStyle : 'monitor',
+    snap: raw.snap !== false
   }
 }
 

@@ -91,9 +91,9 @@ await clickOn('.halo-tab:nth-child(2)')
 await page.waitForTimeout(1900)
 
 // 7 · collapse to the working pill, then bring it back
-await clickOn('.halo-act[title="Collapse"]')
+await clickOn('.halo-orb[title="Collapse"]')
 await page.waitForTimeout(1800)
-await clickOn('.halo-id')
+await clickOn('.halo-monitor-screen')
 await page.waitForTimeout(1200)
 
 // 8 · focus size, the "watch it properly" size, and hold on the live screen

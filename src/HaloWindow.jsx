@@ -1,14 +1,23 @@
 import * as SDK from '@hermes/plugin-sdk'
-import { createElement, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { elapsed, modelLabel, toolDetail, toolMeta } from './format.js'
 import { Icon, Wave } from './icons.jsx'
 import { getPluginContext, useBotSession, statusLine } from './session.js'
-import { screenSignal } from './signal.js'
+import { screenCache, screenPhase, screenSignal } from './signal.js'
 import { LIMITS, loadLayout, saveLayout } from './store.js'
 import { stripAnsi, useConsoleFeed, useScreenFeed } from './surfaces.js'
+import { BUILD } from './version.js'
 
 const clamp = (value, lo, hi) => Math.min(Math.max(value, lo), hi)
+
+// Harness-only counters. The offline perf gate sets this object before mounting
+// the real component; in the app it is undefined and costs one property read.
+function markRender(name) {
+  if (typeof window !== 'undefined' && window.__HALO_COUNTS__) {
+    window.__HALO_COUNTS__[name] = (window.__HALO_COUNTS__[name] || 0) + 1
+  }
+}
 
 const STARTERS = [
   { icon: 'sparkles', text: 'Plan my next step' },
@@ -61,6 +70,109 @@ const Markdown = memo(function Markdown({ text }) {
     <div className="halo-md" style={{ whiteSpace: 'pre-wrap' }}>
       {text}
     </div>
+  )
+})
+
+function splitTableRow(line) {
+  return String(line)
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map(cell => cell.trim().replace(/\*\*(.*?)\*\*/g, '$1').replace(/`(.*?)`/g, '$1'))
+}
+
+function docSegments(text) {
+  const rawLines = String(text || '').split(/\r?\n/)
+  const lines = []
+
+  // The platform markdown renderer treats a soft-wrapped continuation of a
+  // list item as a separate paragraph. Join those continuation lines first so
+  // a long bullet renders as one item instead of an orphan sentence.
+  for (const line of rawLines) {
+    const previous = lines[lines.length - 1]
+
+    if (
+      previous &&
+      /^\s{2,}\S/.test(line) &&
+      /^\s*([-*+]|\d+\.)\s+/.test(previous) &&
+      !/^\s*\|/.test(line)
+    ) {
+      lines[lines.length - 1] = `${previous.replace(/\s+$/, '')} ${line.trim()}`
+    } else {
+      lines.push(line)
+    }
+  }
+
+  const segments = []
+  let buffer = []
+
+  const flush = () => {
+    if (buffer.length) {
+      segments.push({ type: 'md', text: buffer.join('\n') })
+      buffer = []
+    }
+  }
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    const next = lines[index + 1]
+
+    if (line.includes('|') && next && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(next)) {
+      flush()
+      const header = splitTableRow(line)
+      const rows = []
+      index += 2
+
+      while (index < lines.length && lines[index].includes('|') && lines[index].trim()) {
+        rows.push(splitTableRow(lines[index]))
+        index += 1
+      }
+
+      segments.push({ type: 'table', header, rows })
+      index -= 1
+      continue
+    }
+
+    buffer.push(line)
+  }
+
+  flush()
+  return segments
+}
+
+const DocsMarkdown = memo(function DocsMarkdown({ text }) {
+  const segments = useMemo(() => docSegments(text), [text])
+
+  return (
+    <>
+      {segments.map((segment, index) =>
+        segment.type === 'table' ? (
+          <div className="halo-doc-table-wrap" key={`table-${index}`}>
+            <table className="halo-doc-table">
+              <thead>
+                <tr>
+                  {segment.header.map((cell, cellIndex) => (
+                    <th key={cellIndex}>{cell}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {segment.rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {segment.header.map((_, cellIndex) => (
+                      <td key={cellIndex}>{row[cellIndex] || ''}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Markdown key={`md-${index}`} text={segment.text} />
+        )
+      )}
+    </>
   )
 })
 
@@ -173,12 +285,14 @@ const TABS = [
   { id: 'chat', label: 'Chat', icon: 'message' },
   { id: 'screen', label: 'Screen', icon: 'monitor' },
   { id: 'console', label: 'Console', icon: 'terminal' },
+  { id: 'docs', label: 'Docs', icon: 'file' },
   { id: 'preview', label: 'Preview', icon: 'globe' }
 ]
 
 const TAB_PREF = {
   screen: { w: 820, h: 650 },
   console: { w: 620, h: 540 },
+  docs: { w: 760, h: 700 },
   preview: { w: 720, h: 600 }
 }
 
@@ -224,6 +338,24 @@ function normalizeUrl(raw) {
   return text
 }
 
+function isVideoUrl(raw) {
+  return /\.(mp4|webm|m4v|mov|ogv)(?:[?#]|$)/i.test(String(raw || ''))
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0
+
+  if (value < 1024) {
+    return `${value} B`
+  }
+
+  if (value < 1024 * 1024) {
+    return `${(value / 1024).toFixed(value < 10 * 1024 ? 1 : 0)} KB`
+  }
+
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`
+}
+
 function lineTone(row) {
   const text = String(row)
 
@@ -242,10 +374,35 @@ function lineTone(row) {
   return ''
 }
 
-function ScreenPanel({ feed, session, auto, onAuto, onRetry, onFocus }) {
+const ScreenPanel = memo(function ScreenPanel({
+  profile,
+  connectionId,
+  active,
+  fixture,
+  retryKey,
+  session,
+  auto,
+  onAuto,
+  onRetry
+}) {
+  markRender('screen')
+  const feed = useScreenFeed({ profile, connectionId, active, fixture, retryKey })
   const stageRef = useRef(null)
   const [zoom, setZoom] = useState(false)
   const now = useNow(feed.phase === 'live')
+
+  useEffect(() => {
+    if (screenPhase.get() !== feed.phase) {
+      screenPhase.set(feed.phase)
+    }
+
+    const cached = screenCache.get()
+
+    if (!cached || cached.frame !== feed.frame || cached.phase !== feed.phase || cached.at !== feed.at) {
+      screenCache.set({ frame: feed.frame || null, at: feed.at || 0, phase: feed.phase })
+    }
+  }, [feed.phase, feed.frame, feed.at])
+
   const live = feed.phase === 'live'
   const age = live && feed.at ? Math.max(0, Math.round((now - feed.at) / 1000)) : 0
   const running = [...session.messages].reverse().find(message => message.role === 'tool' && message.status === 'running')
@@ -350,13 +507,23 @@ function ScreenPanel({ feed, session, auto, onAuto, onRetry, onFocus }) {
       </div>
     </div>
   )
-}
+})
 
-function ConsolePanel({ feed, session }) {
+const ConsolePanel = memo(function ConsolePanel({ feed, session }) {
   const scrollRef = useRef(null)
   const [atBottom, setAtBottom] = useState(true)
   const [copied, setCopied] = useState(false)
   const lines = feed.lines || []
+  const blocks = useMemo(
+    () =>
+      lines.map(line => ({
+        ...line,
+        rows: stripAnsi(line.text)
+          .split('\n')
+          .filter(Boolean)
+      })),
+    [lines]
+  )
 
   useEffect(() => {
     const element = scrollRef.current
@@ -409,16 +576,18 @@ function ConsolePanel({ feed, session }) {
       </div>
 
       <div className="halo-console-scroll" onScroll={onScroll} ref={scrollRef}>
-        {lines.length ? (
-          lines.map(line => (
+        {blocks.length ? (
+          blocks.map(line => (
             <div className="halo-console-block" key={line.key}>
               <div className="halo-console-proc">
                 <i />
                 <span>{line.proc}</span>
               </div>
-              {stripAnsi(line.text)
-                .split('\n')
-                .map((row, index) => (row ? <pre className="halo-console-line" data-tone={lineTone(row)} key={index}>{row}</pre> : null))}
+              {line.rows.map((row, index) => (
+                <pre className="halo-console-line" data-tone={lineTone(row)} key={index}>
+                  {row}
+                </pre>
+              ))}
             </div>
           ))
         ) : (
@@ -456,9 +625,172 @@ function ConsolePanel({ feed, session }) {
       ) : null}
     </div>
   )
-}
+})
 
-function PreviewPanel({ initial, session }) {
+const DocsPanel = memo(function DocsPanel({ onPreview, session }) {
+  const inputRef = useRef(null)
+  const scrollRef = useRef(null)
+  const [doc, setDoc] = useState(null)
+  const [raw, setRaw] = useState(false)
+  const [error, setError] = useState('')
+  const [drag, setDrag] = useState(false)
+  const [more, setMore] = useState(false)
+
+  const load = useCallback(async file => {
+    if (!file) {
+      return
+    }
+
+    try {
+      const text = await file.text()
+      setDoc({ name: file.name, size: file.size, text })
+      setError('')
+    } catch {
+      setError('Could not read that file.')
+    }
+  }, [])
+
+  const onDrop = useCallback(
+    event => {
+      event.preventDefault()
+      setDrag(false)
+      load(event.dataTransfer?.files?.[0])
+    },
+    [load]
+  )
+
+  useEffect(() => {
+    if (!doc) {
+      setMore(false)
+      return undefined
+    }
+
+    const element = scrollRef.current
+
+    if (!element) {
+      return undefined
+    }
+
+    const update = () => setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 24)
+    update()
+
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(element)
+
+    if (element.firstElementChild) {
+      observer?.observe(element.firstElementChild)
+    }
+
+    return () => observer?.disconnect()
+  }, [doc, raw])
+
+  return (
+    <div
+      className="halo-docs"
+      data-doc={doc ? 'true' : 'false'}
+      data-drag={drag ? 'true' : 'false'}
+      onDragEnter={event => {
+        event.preventDefault()
+        setDrag(true)
+      }}
+      onDragLeave={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setDrag(false)
+        }
+      }}
+      onDragOver={event => event.preventDefault()}
+      onDrop={onDrop}
+    >
+      <input
+        accept=".md,.markdown,.mdx,.txt,.json,.csv,.log,.yaml,.yml,.toml,.html,.css,.js,.ts,.tsx,.py,.sh"
+        aria-label="Choose a document"
+        hidden
+        onChange={event => {
+          load(event.target.files?.[0])
+          event.target.value = ''
+        }}
+        ref={inputRef}
+        type="file"
+      />
+
+      {doc ? (
+        <>
+          <div className="halo-docs-bar">
+            <span className="halo-docs-file">
+              <Icon name="file" size={12} />
+              <b>{doc.name}</b>
+              <span>{formatBytes(doc.size)}</span>
+            </span>
+            <span className="halo-docs-spacer" />
+            <div className="halo-docs-seg" role="group" aria-label="Document view">
+              <button data-on={raw ? 'false' : 'true'} onClick={() => setRaw(false)} type="button">
+                Rendered
+              </button>
+              <button data-on={raw ? 'true' : 'false'} onClick={() => setRaw(true)} type="button">
+                Source
+              </button>
+            </div>
+            <button className="halo-preview-btn" onClick={() => inputRef.current?.click()} title="Open another file" type="button">
+              <Icon name="folder" size={12} />
+            </button>
+            <button className="halo-docs-clear" onClick={() => setDoc(null)} title="Close document" type="button">
+              Clear
+            </button>
+          </div>
+
+          <div
+            className="halo-docs-scroll"
+            onScroll={event => {
+              const element = event.currentTarget
+              setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 24)
+            }}
+            ref={scrollRef}
+          >
+            <div className="halo-docs-body">
+              {raw ? <pre className="halo-docs-source">{doc.text}</pre> : <DocsMarkdown text={doc.text} />}
+            </div>
+          </div>
+
+          {more ? (
+            <button
+              className="halo-docs-more"
+              onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })}
+              type="button"
+            >
+              More <Icon name="chevron-down" size={10} />
+            </button>
+          ) : null}
+
+          <div className="halo-docs-foot">
+            <span>Local document</span>
+            <span className="halo-docs-spacer" />
+            <span>{doc.text.split(/\r?\n/).length.toLocaleString()} lines · read-only</span>
+          </div>
+        </>
+      ) : (
+        <div className="halo-docs-empty">
+          <span className="halo-docs-empty-icon">
+            <Icon name="file" size={19} />
+          </span>
+          <b>Open a doc right here</b>
+          <p>Drop a Markdown or text file, or choose one. It stays on this machine — nothing is uploaded.</p>
+          <button className="halo-docs-pick" onClick={() => inputRef.current?.click()} type="button">
+            Choose a file
+          </button>
+          <span className="halo-docs-hint">.md · .txt · .json · .log</span>
+          <button className="halo-docs-web" onClick={onPreview} type="button">
+            Web doc instead? Open Preview
+          </button>
+        </div>
+      )}
+
+      {error ? <span className="halo-docs-error">{error}</span> : null}
+      {drag ? <span className="halo-docs-drop">Drop to open</span> : null}
+    </div>
+  )
+})
+
+const PreviewPanel = memo(function PreviewPanel({ active = true, initial, session }) {
   const stored = (() => {
     try {
       return getPluginContext()?.storage?.get('preview-target', '') || ''
@@ -470,7 +802,12 @@ function PreviewPanel({ initial, session }) {
   const [value, setValue] = useState(() => initial || stored)
   const [target, setTarget] = useState(() => initial || stored)
   const [nonce, setNonce] = useState(0)
+  const [pip, setPip] = useState(false)
+  const videoRef = useRef(null)
   const isElectron = typeof window !== 'undefined' && (Boolean(window.hermesDesktop) || /Electron/i.test(navigator.userAgent))
+  const video = isVideoUrl(target)
+  const pipSupported =
+    typeof document !== 'undefined' && Boolean(document.pictureInPictureEnabled) && typeof HTMLVideoElement !== 'undefined'
 
   const open = useCallback(raw => {
     const next = normalizeUrl(raw)
@@ -481,6 +818,7 @@ function PreviewPanel({ initial, session }) {
 
     setValue(next)
     setTarget(next)
+    setPip(false)
 
     try {
       getPluginContext()?.storage?.set('preview-target', next)
@@ -489,7 +827,34 @@ function PreviewPanel({ initial, session }) {
     }
   }, [])
 
-  const reload = useCallback(() => setNonce(count => count + 1), [])
+  const reload = useCallback(() => {
+    setPip(false)
+    setNonce(count => count + 1)
+  }, [])
+
+  const togglePip = useCallback(async () => {
+    const element = videoRef.current
+
+    if (!element || !pipSupported) {
+      return
+    }
+
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture()
+      } else {
+        await element.requestPictureInPicture()
+      }
+    } catch {
+      // PiP can be denied by the host; the inline player still works.
+    }
+  }, [pipSupported])
+
+  useEffect(() => {
+    if (!active && !pip) {
+      videoRef.current?.pause()
+    }
+  }, [active, pip])
 
   return (
     <div className="halo-preview">
@@ -515,6 +880,19 @@ function PreviewPanel({ initial, session }) {
         <button className="halo-preview-btn" disabled={!target} onClick={reload} title="Reload" type="button">
           <Icon name="refresh" size={12} />
         </button>
+        {video ? (
+          <button
+            className="halo-preview-btn halo-preview-pip"
+            data-on={pip ? 'true' : 'false'}
+            disabled={!pipSupported}
+            onClick={() => void togglePip()}
+            title={pipSupported ? 'Picture in picture' : 'Picture in picture is not available here'}
+            type="button"
+          >
+            <Icon name="pip" size={12} />
+            <span>PiP</span>
+          </button>
+        ) : null}
         <button
           className="halo-preview-btn"
           disabled={!target}
@@ -528,7 +906,25 @@ function PreviewPanel({ initial, session }) {
 
       <div className="halo-preview-stage">
         {target ? (
-          isElectron ? (
+          video ? (
+            <div className="halo-video-wrap">
+              <video
+                className="halo-video"
+                controls
+                key={`video-${nonce}`}
+                onEnterPictureInPicture={() => setPip(true)}
+                onLeavePictureInPicture={() => setPip(false)}
+                playsInline
+                preload="metadata"
+                ref={videoRef}
+                src={target}
+              />
+              <span className="halo-video-badge">
+                <Icon name="video" size={11} />
+                Inline video
+              </span>
+            </div>
+          ) : isElectron ? (
             createElement('webview', {
               allowpopups: 'true',
               className: 'halo-preview-frame',
@@ -552,7 +948,7 @@ function PreviewPanel({ initial, session }) {
               <Icon name="globe" size={18} />
             </span>
             <b>Any surface, beside your work</b>
-            <p>Paste a URL to a local app, a dashboard, or a doc. It opens here without leaving the workspace.</p>
+            <p>Paste a URL to a local app, a dashboard, or a doc. An mp4 link plays inline and can pop into picture-in-picture.</p>
             <div className="halo-preview-chips">
               {['http://localhost:3000', 'http://localhost:8000', 'https://hermes-agent.nousresearch.com/docs'].map(url => (
                 <button key={url} onClick={() => open(url)} type="button">
@@ -565,8 +961,9 @@ function PreviewPanel({ initial, session }) {
       </div>
 
       <div className="halo-preview-foot">
-        <span>{target ? 'Web surface' : `${session.name} · no target`}</span>
+        <span>{target ? (video ? 'Video surface' : 'Web surface') : `${session.name} · no target`}</span>
         <span className="halo-preview-spacer" />
+        {video && pip ? <span className="halo-preview-live">PiP open</span> : null}
         {target ? (
           <button onClick={() => window.open(target, '_blank', 'noopener,noreferrer')} type="button">
             Can’t embed? Open ↗
@@ -575,7 +972,7 @@ function PreviewPanel({ initial, session }) {
       </div>
     </div>
   )
-}
+})
 
 function equal(a, b) {
   return Boolean(a && b && a.w === b.w && a.h === b.h && a.right === b.right && a.bottom === b.bottom)
@@ -602,29 +999,111 @@ function layoutStyle(stage, geo) {
   }
 }
 
-function useTicker(active) {
-  const [, setTick] = useState(0)
+function snapGeometry(geo, stage, enabled) {
+  if (!enabled) {
+    return geo
+  }
+
+  const maxRight = Math.max(LIMITS.margin, stage.w - geo.w - LIMITS.margin)
+  const maxBottom = Math.max(LIMITS.margin, stage.h - geo.h - (stage.top || 0) - LIMITS.margin)
+  const threshold = 22
+
+  return {
+    ...geo,
+    right: geo.right <= threshold ? LIMITS.margin : geo.right >= maxRight - threshold ? maxRight : geo.right,
+    bottom: geo.bottom <= threshold ? LIMITS.margin : geo.bottom >= maxBottom - threshold ? maxBottom : geo.bottom
+  }
+}
+
+function LiveElapsed({ since }) {
+  const [, force] = useState(0)
 
   useEffect(() => {
-    if (!active) {
+    if (!since) {
       return undefined
     }
 
-    const timer = window.setInterval(() => setTick(t => (t + 1) % 100000), 1000)
+    const timer = window.setInterval(() => force(tick => (tick + 1) % 100000), 1000)
 
     return () => window.clearInterval(timer)
-  }, [active])
+  }, [since])
+
+  return since ? <span className="halo-elapsed">· {elapsed(since)}</span> : null
 }
 
+const CompactRail = memo(function CompactRail({ busy, onExpand, session }) {
+  markRender('rail')
+
+  return (
+    <button aria-label="Open Halo" className="halo-rail" onClick={onExpand} title="Open Halo" type="button">
+      <span className="halo-rail-orb">
+        <Orb name={session.name} profile={session.profile} size={26} />
+      </span>
+      <span className="halo-rail-name">{session.name}</span>
+      <span className="halo-rail-state">
+        <i data-tone={busy ? 'busy' : 'idle'} />
+        <span>{busy ? 'Working' : 'Ready'}</span>
+      </span>
+      <span className="halo-rail-open">
+        <Icon name="chevron-left" size={11} />
+      </span>
+    </button>
+  )
+})
+
+const CompactMonitor = memo(function CompactMonitor({ busy, onExpand, session }) {
+  markRender('monitor')
+  const cached = SDK.useValue(screenCache)
+  const frame = cached?.frame || null
+  const status = busy ? 'Working' : frame ? 'Screen' : 'Ready'
+  const badge = busy ? 'working' : frame ? 'screen' : 'ready'
+
+  return (
+    <div className="halo-monitor">
+      <div className="halo-monitor-screen" data-busy={busy ? 'true' : 'false'}>
+        {frame ? (
+          <img alt="" className="halo-monitor-frame" decoding="async" draggable={false} src={frame} />
+        ) : (
+          <span className="halo-monitor-boot">
+            <Orb name={session.name} profile={session.profile} size={30} />
+          </span>
+        )}
+        <span className="halo-monitor-glare" />
+        <span className="halo-monitor-badge">
+          <i data-tone={badge} />
+          {badge}
+        </span>
+        {busy ? <span className="halo-monitor-progress" /> : null}
+      </div>
+
+      <div className="halo-monitor-chin">
+        <span className="halo-monitor-cam" />
+        <span className="halo-monitor-name">{session.name}</span>
+        <span className="halo-monitor-status">{status}</span>
+        <button className="halo-monitor-expand" data-halo-no-drag="" onClick={onExpand} title="Open Halo" type="button">
+          <Icon name="maximize" size={11} />
+        </button>
+      </div>
+
+      <span className="halo-monitor-neck" />
+      <span className="halo-monitor-base" />
+    </div>
+  )
+})
+
 export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
+  markRender('card')
   const layerRef = useRef(null)
   const cardRef = useRef(null)
   const scrollRef = useRef(null)
   const inputRef = useRef(null)
+  const menuRef = useRef(null)
 
   const [stage, setStage] = useState({ w: 0, h: 0, top: 0 })
   const [geo, setGeo] = useState(() => loadLayout())
   const [compact, setCompact] = useState(() => loadLayout().compact === true)
+  const [compactStyle, setCompactStyleState] = useState(() => loadLayout().compactStyle)
+  const [snap, setSnap] = useState(() => loadLayout().snap)
   const [focus, setFocus] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [live, setLive] = useState(false)
@@ -634,6 +1113,9 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
   const [flash, setFlash] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
   const [pageHidden, setPageHidden] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [previewReady, setPreviewReady] = useState(defaultTab === 'preview' || Boolean(preview))
+  const [docsReady, setDocsReady] = useState(defaultTab === 'docs')
   const [auto, setAuto] = useState(() => {
     try {
       return getPluginContext()?.storage?.get('auto-screen', true) !== false
@@ -653,9 +1135,9 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
   geoRef.current = geo
 
   const signal = SDK.useValue(screenSignal)
+  const screenPhaseValue = SDK.useValue(screenPhase)
   const status = statusLine(session)
   const busy = Boolean(session.busy)
-  useTicker(busy || tab === 'screen' || tab === 'console')
 
   const measure = useCallback(() => {
     const element = layerRef.current
@@ -708,9 +1190,11 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
       ? { w: 1120, h: 834 }
       : tab === 'preview'
         ? { w: 1040, h: 800 }
-        : tab === 'console'
-          ? { w: 920, h: 780 }
-          : { w: 676, h: 848 }
+        : tab === 'docs'
+          ? { w: 880, h: 800 }
+          : tab === 'console'
+            ? { w: 920, h: 780 }
+            : { w: 676, h: 848 }
   const focusSize = {
     w: Math.min(focusBounds.w, Math.max(LIMITS.minW, stage.w - LIMITS.edge * 2)),
     h: Math.min(focusBounds.h, Math.max(LIMITS.minH, stage.h - (stage.top || 0) - LIMITS.edge * 2)),
@@ -720,20 +1204,54 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
 
   const compactGeo = (() => {
     const topGuard = stage.top || 0
-    const w = clamp(Math.min(Math.max(300, geo.w), 380), Math.min(LIMITS.minW, stage.w - LIMITS.edge * 2), Math.max(280, stage.w - LIMITS.edge * 2))
-    const h = 66
-    const right = clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin))
-    const bottom = clamp(geo.bottom, LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin))
+    const monitor = compactStyle === 'monitor'
+    const rail = compactStyle === 'rail'
+    const maxW = Math.max(160, stage.w - LIMITS.edge * 2)
+    const w = rail ? 64 : monitor ? clamp(196, 160, maxW) : clamp(
+      Math.min(Math.max(300, geo.w), 380),
+      Math.min(LIMITS.minW, stage.w - LIMITS.edge * 2),
+      Math.max(280, stage.w - LIMITS.edge * 2)
+    )
+    const h = rail ? 148 : monitor ? 168 : 66
+    const right = rail ? 0 : clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin))
+    const bottom = rail
+      ? clamp(Math.round((stage.h - h - topGuard) / 2), LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin))
+      : clamp(geo.bottom, LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin))
 
     return { w, h, right, bottom }
   })()
 
   const effective = compact ? compactGeo : clampGeo(focus ? focusSize : geo, stage)
 
-  const persist = useCallback(next => {
-    setGeo(next)
-    saveLayout({ ...next, compact })
-  }, [compact])
+  const persist = useCallback(
+    (next, overrides = {}) => {
+      setGeo(next)
+      saveLayout({ ...next, compact, compactStyle, snap, ...overrides })
+    },
+    [compact, compactStyle, snap]
+  )
+
+  const setCompactStyle = useCallback(
+    next => {
+      setCompactStyleState(next)
+      saveLayout({ ...geoRef.current, compact, compactStyle: next, snap })
+    },
+    [compact, snap]
+  )
+
+  const setSnapMode = useCallback(
+    next => {
+      setSnap(next)
+      saveLayout({ ...geoRef.current, compact, compactStyle, snap: next })
+    },
+    [compact, compactStyle]
+  )
+
+  const dockRail = useCallback(() => {
+    setCompactStyleState('rail')
+    setCompact(true)
+    saveLayout({ ...geoRef.current, compact: true, compactStyle: 'rail', snap })
+  }, [snap])
 
   const setAutoMode = useCallback(next => {
     setAuto(next)
@@ -745,17 +1263,11 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
     }
   }, [])
 
-  // The screen is the only tab that streams; stop grabbing frames the moment it
-  // is out of sight, and keep the last one so returning to it is instant.
+  // The screen surface owns its own feed now; the card only subscribes to the
+  // phase atom and the mini computer reads the last frame from the cache. That
+  // keeps a 1 fps screen from re-rendering the entire window on every grab.
   const screenFixture = session.__fixture ? session.screen : null
   const consoleFixture = session.__fixture ? session.console : null
-  const screenFeed = useScreenFeed({
-    profile: session.profile,
-    connectionId: session.connectionId,
-    active: tab === 'screen' && !compact && !pageHidden,
-    fixture: screenFixture,
-    retryKey
-  })
   const consoleFeed = useConsoleFeed({
     runtimeId: session.runtimeId,
     active: tab === 'console' && !compact,
@@ -780,6 +1292,14 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
       tabRef.current = next
       setTab(next)
 
+      if (next === 'preview') {
+        setPreviewReady(true)
+      }
+
+      if (next === 'docs') {
+        setDocsReady(true)
+      }
+
       const pref = TAB_PREF[next]
       let target = geoRef.current
 
@@ -793,10 +1313,10 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
 
       if (!equal(clamped, geoRef.current)) {
         setGeo(clamped)
-        saveLayout({ ...clamped, compact })
+        saveLayout({ ...clamped, compact, compactStyle, snap })
       }
     },
-    [compact, stage]
+    [compact, compactStyle, stage, snap]
   )
 
   // A tab can be the very first thing this card shows (deep links in the
@@ -826,13 +1346,13 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
   const setCompactMode = useCallback(
     next => {
       setCompact(next)
-      saveLayout({ ...geoRef.current, compact: next })
+      saveLayout({ ...geoRef.current, compact: next, compactStyle, snap })
 
       if (!next) {
         window.setTimeout(() => inputRef.current?.focus(), 220)
       }
     },
-    []
+    [compactStyle, snap]
   )
 
   const selectTabRef = useRef(null)
@@ -859,7 +1379,7 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
   // ── drag ────────────────────────────────────────────────────────────────
   const onHeadPointerDown = useCallback(
     event => {
-      if (event.button !== 0 || event.target.closest('[data-halo-no-drag],button,input,textarea,a')) {
+      if (event.button !== 0 || event.target.closest('[data-halo-no-drag],button,input,textarea,a,label')) {
         return
       }
 
@@ -926,10 +1446,16 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
         window.setTimeout(() => {
           suppressClick.current = false
         }, 0)
-        persist({ ...geoRef.current, right: started.right - started.dx, bottom: started.bottom - started.dy })
+        persist(
+          snapGeometry(
+            { ...geoRef.current, right: started.right - started.dx, bottom: started.bottom - started.dy },
+            stage,
+            snap
+          )
+        )
       }
     },
-    [persist]
+    [persist, snap, stage]
   )
 
   const toggleFocus = useCallback(() => {
@@ -942,9 +1468,79 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
     window.setTimeout(() => setLive(false), 230)
   }, [compact, setCompactMode])
 
+  useEffect(() => {
+    if (!menu) {
+      return undefined
+    }
+
+    const onPointerDown = event => {
+      if (!menuRef.current?.contains(event.target)) {
+        setMenu(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', onPointerDown, true)
+
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [menu])
+
+  useEffect(() => {
+    const onKeyDown = event => {
+      if (event.defaultPrevented) {
+        return
+      }
+
+      if (event.key === 'Escape') {
+        if (menu) {
+          setMenu(false)
+          event.preventDefault()
+          return
+        }
+
+        if (focus) {
+          setFocus(false)
+          event.preventDefault()
+          return
+        }
+
+        setCompactMode(!compact)
+        event.preventDefault()
+        return
+      }
+
+      const target = event.target
+      const typing =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+
+      if (typing) {
+        return
+      }
+
+      if (event.altKey && ['1', '2', '3', '4', '5'].includes(event.key)) {
+        event.preventDefault()
+
+        if (compact) {
+          setCompactMode(false)
+        }
+
+        selectTab(TABS[Number(event.key) - 1].id)
+        return
+      }
+
+      if (event.altKey && event.key === 'Enter') {
+        event.preventDefault()
+        toggleFocus()
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [compact, focus, menu, selectTab, setCompactMode, toggleFocus])
+
   const onHeadClick = useCallback(
     event => {
-      if (suppressClick.current || event.target.closest('[data-halo-no-drag],button')) {
+      if (suppressClick.current || event.target.closest('[data-halo-no-drag],button,input,label,a,textarea')) {
         return
       }
 
@@ -1136,37 +1732,41 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
   const cardStyle = visible ? layoutStyle(stage, effective) : { opacity: 0 }
   const headStatus =
     tab === 'screen'
-      ? screenFeed.phase === 'live'
+      ? screenPhaseValue === 'live'
         ? { tone: 'live', text: 'Screen' }
-        : screenFeed.phase === 'waking'
+        : screenPhaseValue === 'waking'
           ? { tone: 'busy', text: 'Waking the desktop' }
-          : screenFeed.phase === 'paused'
+          : screenPhaseValue === 'paused'
             ? { tone: 'idle', text: 'Preview paused' }
-            : screenFeed.phase === 'unavailable'
+            : screenPhaseValue === 'unavailable'
               ? { tone: 'error', text: 'No desktop' }
-              : screenFeed.phase === 'error'
+              : screenPhaseValue === 'error'
                 ? { tone: 'error', text: 'Screen lost' }
                 : { tone: 'idle', text: 'Screen' }
       : tab === 'console'
         ? { tone: consoleFeed.lines.length ? 'busy' : 'idle', text: consoleFeed.lines.length ? 'Terminal output' : 'No output yet' }
         : tab === 'preview'
           ? { tone: 'idle', text: 'Preview' }
-          : status
+          : tab === 'docs'
+            ? { tone: 'idle', text: 'Document' }
+            : status
   const statusText = headStatus.text
   const compactText =
     tab === 'screen'
-      ? screenFeed.phase === 'live'
+      ? screenPhaseValue === 'live'
         ? 'Screen · live'
-        : screenFeed.phase === 'waking'
+        : screenPhaseValue === 'waking'
           ? 'Waking screen'
-          : screenFeed.phase === 'paused'
+          : screenPhaseValue === 'paused'
             ? 'Screen paused'
             : 'Screen'
       : tab === 'console'
         ? 'Terminal output'
         : tab === 'preview'
           ? 'Preview'
-          : statusText
+          : tab === 'docs'
+            ? 'Document'
+            : statusText
   const since = tab === 'chat' ? headStatus.since || session.turnStartedAt : headStatus.since
   const usage = session.usage || {}
   const contextPercent = typeof usage.context_percent === 'number' ? usage.context_percent : null
@@ -1181,6 +1781,7 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
           data-anim={live || dragging ? 'false' : 'true'}
           data-busy={busy ? 'true' : 'false'}
           data-compact={compact ? 'true' : 'false'}
+          data-compact-style={compact ? compactStyle : undefined}
           data-dragging={dragging ? 'true' : 'false'}
           data-flash={flash ? 'true' : 'false'}
           data-tab={tab}
@@ -1202,62 +1803,157 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
             onPointerCancel={endDrag}
             title={compact ? `${session.name} — click to expand` : 'Drag to move · double-click to focus'}
           >
-            <button
-              className="halo-orb"
-              data-halo-no-drag=""
-              onClick={() => setCompactMode(!compact)}
-              title={compact ? 'Expand' : 'Collapse'}
-              type="button"
-            >
-              <Orb name={session.name} profile={session.profile} size={compact ? 34 : 30} />
-            </button>
+            {compact && compactStyle === 'rail' ? (
+              <CompactRail busy={busy} onExpand={() => setCompactMode(false)} session={session} />
+            ) : compact && compactStyle === 'monitor' ? (
+              <CompactMonitor busy={busy} onExpand={() => setCompactMode(false)} session={session} />
+            ) : (
+              <>
+                <button
+                  className="halo-orb"
+                  data-halo-no-drag=""
+                  onClick={() => setCompactMode(!compact)}
+                  title={compact ? 'Expand' : 'Collapse'}
+                  type="button"
+                >
+                  <Orb name={session.name} profile={session.profile} size={compact ? 34 : 30} />
+                </button>
 
-            <div className="halo-id">
-              <span className="halo-name">{session.name}</span>
-              <span className="halo-status">
-                <i className="halo-dot" data-tone={headStatus.tone} />
-                <span className="halo-status-text">{compact ? compactText : statusText}</span>
-                {busy && since ? <span className="halo-elapsed">· {elapsed(since)}</span> : null}
-              </span>
-            </div>
+                <div className="halo-id">
+                  <span className="halo-name">{session.name}</span>
+                  <span className="halo-status">
+                    <i className="halo-dot" data-tone={headStatus.tone} />
+                    <span className="halo-status-text">{compact ? compactText : statusText}</span>
+                    {busy && since ? <LiveElapsed since={since} /> : null}
+                  </span>
+                </div>
 
-            <div className="halo-actions" data-halo-no-drag="">
-              {compact ? (
-                <>
-                  <Wave active={busy} className="halo-wave" />
-                  {busy ? (
-                    <button className="halo-act" onClick={() => void session.stop()} title="Stop" type="button">
-                      <Icon name="stop" size={12} />
+                <div className="halo-actions" data-halo-no-drag="">
+                  {compact ? (
+                    <>
+                      <Wave active={busy} className="halo-wave" />
+                      {busy ? (
+                        <button className="halo-act" onClick={() => void session.stop()} title="Stop" type="button">
+                          <Icon name="stop" size={12} />
+                        </button>
+                      ) : null}
+                      <button className="halo-act" onClick={() => setCompactMode(false)} title="Expand" type="button">
+                        <Icon name="maximize" size={15} />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        className="halo-act"
+                        data-on={focus ? 'true' : undefined}
+                        onClick={toggleFocus}
+                        title={focus ? 'Exit focus size' : 'Focus size'}
+                        type="button"
+                      >
+                        <Icon name={focus ? 'minimize' : 'maximize'} size={15} />
+                      </button>
+                      <button
+                        className="halo-act"
+                        onClick={() => setCompactMode(true)}
+                        title={compactStyle === 'monitor' ? 'Collapse to mini computer' : compactStyle === 'rail' ? 'Collapse to side rail' : 'Collapse to pill'}
+                        type="button"
+                      >
+                        <Icon name={compactStyle === 'rail' ? 'chevron-right' : 'chevron-down'} size={15} />
+                      </button>
+                      <button
+                        aria-expanded={menu ? 'true' : 'false'}
+                        aria-haspopup="menu"
+                        className="halo-act"
+                        data-on={menu ? 'true' : undefined}
+                        onClick={() => setMenu(current => !current)}
+                        title="More"
+                        type="button"
+                      >
+                        <Icon name="dots" size={15} />
+                      </button>
+                      <button className="halo-act" data-danger="true" onClick={onHide} title="Hide the window" type="button">
+                        <Icon name="close" size={15} />
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {menu && !compact ? (
+                  <div className="halo-menu" ref={menuRef} role="menu">
+                    <button
+                      className="halo-menu-item"
+                      onClick={() => {
+                        setCompactMode(true)
+                        setMenu(false)
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Icon name="chevron-down" size={13} />
+                      <span>Collapse window</span>
                     </button>
-                  ) : null}
-                  <button className="halo-act" onClick={() => setCompactMode(false)} title="Expand" type="button">
-                    <Icon name="maximize" size={15} />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    className="halo-act"
-                    data-on={focus ? 'true' : undefined}
-                    onClick={toggleFocus}
-                    title={focus ? 'Exit focus size' : 'Focus size'}
-                    type="button"
-                  >
-                    <Icon name={focus ? 'minimize' : 'maximize'} size={15} />
-                  </button>
-                  <button className="halo-act" onClick={session.openInWorkspace} title="Open in the workspace" type="button">
-                    <Icon name="external" size={15} />
-                  </button>
-                  <button className="halo-act" onClick={() => setCompactMode(true)} title="Collapse" type="button">
-                    <Icon name="chevron-down" size={15} />
-                  </button>
-                  <span className="halo-act-sep" />
-                  <button className="halo-act" data-danger="true" onClick={onHide} title="Hide the window" type="button">
-                    <Icon name="close" size={15} />
-                  </button>
-                </>
-              )}
-            </div>
+                    <button
+                      className="halo-menu-item"
+                      onClick={() => {
+                        session.openInWorkspace()
+                        setMenu(false)
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Icon name="external" size={13} />
+                      <span>Open in workspace</span>
+                    </button>
+                    <button
+                      className="halo-menu-item"
+                      onClick={() => {
+                        dockRail()
+                        setMenu(false)
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Icon name="chevron-right" size={13} />
+                      <span>Dock to side rail</span>
+                    </button>
+                    <span className="halo-menu-sep" />
+                    <span className="halo-menu-label">When collapsed</span>
+                    <div className="halo-seg" role="group" aria-label="Collapsed style">
+                      <button
+                        data-on={compactStyle === 'monitor' ? 'true' : 'false'}
+                        onClick={() => setCompactStyle('monitor')}
+                        type="button"
+                      >
+                        Mini
+                      </button>
+                      <button
+                        data-on={compactStyle === 'pill' ? 'true' : 'false'}
+                        onClick={() => setCompactStyle('pill')}
+                        type="button"
+                      >
+                        Pill
+                      </button>
+                      <button
+                        data-on={compactStyle === 'rail' ? 'true' : 'false'}
+                        onClick={() => setCompactStyle('rail')}
+                        type="button"
+                      >
+                        Rail
+                      </button>
+                    </div>
+                    <label className="halo-menu-check">
+                      <input checked={auto} onChange={event => setAutoMode(event.target.checked)} type="checkbox" />
+                      <span>Pop out for screen tools</span>
+                    </label>
+                    <label className="halo-menu-check">
+                      <input checked={snap} onChange={event => setSnapMode(event.target.checked)} type="checkbox" />
+                      <span>Snap to edges</span>
+                    </label>
+                    <span className="halo-menu-stamp">{BUILD} · {session.name}</span>
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
 
           {busy ? <div className="halo-sweep" /> : null}
@@ -1276,8 +1972,8 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
                 >
                   <Icon name={item.icon} size={12} />
                   <span>{item.label}</span>
-                  {item.id === 'screen' && tab !== 'screen' && screenFeed.phase === 'live' ? <i className="halo-tab-dot" data-tone="live" /> : null}
-                  {item.id === 'screen' && tab !== 'screen' && screenFeed.phase === 'waking' ? <i className="halo-tab-dot" data-tone="wake" /> : null}
+                  {item.id === 'screen' && tab !== 'screen' && screenPhaseValue === 'live' ? <i className="halo-tab-dot" data-tone="live" /> : null}
+                  {item.id === 'screen' && tab !== 'screen' && screenPhaseValue === 'waking' ? <i className="halo-tab-dot" data-tone="wake" /> : null}
                   {item.id === 'console' && consoleFeed.unread > 0 && tab !== 'console' ? <i className="halo-tab-dot" data-tone="unread" /> : null}
                 </button>
               ))}
@@ -1377,18 +2073,29 @@ export function HaloView({ session, onHide, defaultTab = 'chat', preview }) {
               </>
             ) : tab === 'screen' ? (
               <ScreenPanel
+                active={!pageHidden}
                 auto={auto}
-                feed={screenFeed}
+                connectionId={session.connectionId}
+                fixture={screenFixture}
                 onAuto={setAutoMode}
-                onFocus={toggleFocus}
                 onRetry={() => setRetryKey(key => key + 1)}
+                profile={session.profile}
+                retryKey={retryKey}
                 session={session}
               />
             ) : tab === 'console' ? (
               <ConsolePanel feed={consoleFeed} session={session} />
-            ) : (
-              <PreviewPanel initial={preview} session={session} />
-            )}
+            ) : null}
+            {docsReady ? (
+              <div className="halo-pane halo-docs-pane" data-active={tab === 'docs' ? 'true' : 'false'} hidden={tab !== 'docs'}>
+                <DocsPanel onPreview={() => selectTab('preview')} session={session} />
+              </div>
+            ) : null}
+            {previewReady ? (
+              <div className="halo-pane halo-preview-pane" data-active={tab === 'preview' ? 'true' : 'false'} hidden={tab !== 'preview'}>
+                <PreviewPanel active={tab === 'preview'} initial={preview} session={session} />
+              </div>
+            ) : null}
           </div>
 
           {!compact
