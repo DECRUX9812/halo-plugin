@@ -59,6 +59,16 @@ const compact = await rect()
 assert('collapse shrinks to the pill', compact.h === 84, `h=${compact.h}`)
 assert('body hidden while compact', await page.evaluate(() => getComputedStyle(document.querySelector('.halo-body')).display === 'none'))
 
+// dragging the pill moves it without expanding
+await page.mouse.move(compact.x + 120, compact.y + 40)
+await page.mouse.down()
+await page.mouse.move(compact.x + 70, compact.y + 10, { steps: 6 })
+await page.mouse.up()
+await page.waitForTimeout(160)
+const compactDragged = await rect()
+assert('compact drag moves the pill', compactDragged.x === compact.x - 50 && compactDragged.y === compact.y - 30, `${JSON.stringify(compact)} -> ${JSON.stringify(compactDragged)}`)
+assert('compact drag does not expand', compactDragged.h === 84, `h=${compactDragged.h}`)
+
 // expand by clicking the card
 await page.click('.halo-card .halo-id')
 await page.waitForTimeout(300)

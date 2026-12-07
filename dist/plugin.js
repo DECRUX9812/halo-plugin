@@ -82,6 +82,20 @@ function elapsed(since, now = Date.now()) {
   }
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
+function ago(ts, now = Date.now()) {
+  if (!ts) {
+    return "";
+  }
+  const stamp = ts > 1e12 ? ts : ts * 1e3;
+  const seconds = Math.max(0, Math.floor((now - stamp) / 1e3));
+  if (seconds < 45) return "just now";
+  if (seconds < 90) return "1m ago";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
 function modelLabel(model) {
   const raw = String(model || "").trim();
   if (!raw) {
@@ -753,7 +767,7 @@ function useBotSession() {
     }
   }, [storedId, profile, connectionId, name]);
   const usage = focusedUsage || state.usage;
-  const model = state.info?.model || activeModel || meta.model || "";
+  const model = state.info?.model || meta.model || activeModel || "";
   return {
     profile,
     name,
@@ -798,7 +812,7 @@ function statusLine(session, now = Date.now()) {
   }
   const last = [...session.messages].reverse().find((message) => message.role === "assistant" && message.text);
   if (last) {
-    return { tone: "idle", text: last.ts ? `Ready \xB7 ${new Date(last.ts * 1e3).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Ready" };
+    return { tone: "idle", text: last.ts ? `Ready \xB7 ${ago(last.ts)}` : "Ready" };
   }
   return { tone: "idle", text: "Ready" };
 }
@@ -1007,6 +1021,7 @@ function HaloView({ session, onHide }) {
   const [atBottom, setAtBottom] = useState2(true);
   const drag = useRef2(null);
   const resize = useRef2(null);
+  const suppressClick = useRef2(false);
   const geoRef = useRef2(geo);
   geoRef.current = geo;
   const status = statusLine(session);
@@ -1125,6 +1140,10 @@ function HaloView({ session, onHide }) {
         cardRef.current.style.transform = "";
       }
       if (started.moved) {
+        suppressClick.current = true;
+        window.setTimeout(() => {
+          suppressClick.current = false;
+        }, 0);
         persist({ ...geoRef.current, right: started.right - started.dx, bottom: started.bottom - started.dy });
       }
     },
@@ -1140,7 +1159,7 @@ function HaloView({ session, onHide }) {
   }, [compact, setCompactMode]);
   const onHeadClick = useCallback2(
     (event) => {
-      if (event.target.closest("[data-halo-no-drag],button")) {
+      if (suppressClick.current || event.target.closest("[data-halo-no-drag],button")) {
         return;
       }
       if (compact) {
@@ -1230,6 +1249,9 @@ function HaloView({ session, onHide }) {
   const last = session.messages[session.messages.length - 1];
   const streamLength = last && last.text ? last.text.length : 0;
   const messageCount = session.messages.length;
+  useEffect2(() => {
+    setAtBottom(true);
+  }, [session.runtimeId]);
   useEffect2(() => {
     const element = scrollRef.current;
     if (!element || !atBottom) {

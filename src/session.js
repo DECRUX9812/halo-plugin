@@ -12,7 +12,7 @@
 import * as SDK from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 
-import { profileLabel, normalizeText, toolMeta } from './format.js'
+import { ago, profileLabel, normalizeText, toolMeta } from './format.js'
 
 const host = SDK.host
 const useValue = SDK.useValue
@@ -778,7 +778,7 @@ export function useBotSession() {
   }, [storedId, profile, connectionId, name])
 
   const usage = focusedUsage || state.usage
-  const model = state.info?.model || activeModel || meta.model || ''
+  const model = state.info?.model || meta.model || activeModel || ''
 
   return {
     profile,
@@ -831,7 +831,7 @@ export function statusLine(session, now = Date.now()) {
   const last = [...session.messages].reverse().find(message => message.role === 'assistant' && message.text)
 
   if (last) {
-    return { tone: 'idle', text: last.ts ? `Ready · ${new Date(last.ts * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Ready' }
+    return { tone: 'idle', text: last.ts ? `Ready · ${ago(last.ts)}` : 'Ready' }
   }
 
   return { tone: 'idle', text: 'Ready' }

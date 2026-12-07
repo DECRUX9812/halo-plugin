@@ -222,6 +222,7 @@ export function HaloView({ session, onHide }) {
 
   const drag = useRef(null)
   const resize = useRef(null)
+  const suppressClick = useRef(false)
   const geoRef = useRef(geo)
   geoRef.current = geo
 
@@ -374,6 +375,11 @@ export function HaloView({ session, onHide }) {
       }
 
       if (started.moved) {
+        // The click that follows a drag must not also expand the pill.
+        suppressClick.current = true
+        window.setTimeout(() => {
+          suppressClick.current = false
+        }, 0)
         persist({ ...geoRef.current, right: started.right - started.dx, bottom: started.bottom - started.dy })
       }
     },
@@ -392,7 +398,7 @@ export function HaloView({ session, onHide }) {
 
   const onHeadClick = useCallback(
     event => {
-      if (event.target.closest('[data-halo-no-drag],button')) {
+      if (suppressClick.current || event.target.closest('[data-halo-no-drag],button')) {
         return
       }
 
@@ -502,6 +508,10 @@ export function HaloView({ session, onHide }) {
   const last = session.messages[session.messages.length - 1]
   const streamLength = last && last.text ? last.text.length : 0
   const messageCount = session.messages.length
+
+  useEffect(() => {
+    setAtBottom(true)
+  }, [session.runtimeId])
 
   useEffect(() => {
     const element = scrollRef.current
