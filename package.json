@@ -1,0 +1,12 @@
+{
+  "name": "halo-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Halo — a floating bot window for Hermes Desktop",
+  "scripts": {
+    "build": "node build.mjs",
+    "harness": "node tests/harness/build.mjs && node tests/harness/serve.mjs",
+    "shots": "node tests/harness/shoot.mjs"
+  }
+}

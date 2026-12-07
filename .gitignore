@@ -1,0 +1,7 @@
+node_modules/
+tests/harness/bundle.js
+tests/harness/assets/
+tests/registration/bundle.mjs
+tests/harness/video/*.webm
+tests/harness/video/frame-*.png
+.DS_Store

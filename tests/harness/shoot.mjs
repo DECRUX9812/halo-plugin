@@ -1,0 +1,93 @@
+/** Render the real component in Chromium at each state and measure the layout. */
+
+import { chromium } from '/home/decrux/Code/rf-studio/node_modules/playwright-core/index.mjs'
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const dir = path.dirname(fileURLToPath(import.meta.url))
+const shots = path.join(dir, 'shots')
+const chrome = '/home/decrux/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome'
+const base = process.argv[2] || 'http://127.0.0.1:4177'
+
+const matrix = [
+  { name: 'working-dark', state: 'working', theme: 'dark', w: 1440, h: 900 },
+  { name: 'idle-dark', state: 'idle', theme: 'dark', w: 1440, h: 900 },
+  { name: 'empty-dark', state: 'empty', theme: 'dark', w: 1440, h: 900 },
+  { name: 'long-dark', state: 'long', theme: 'dark', w: 1440, h: 900 },
+  { name: 'working-light', state: 'working', theme: 'light', w: 1440, h: 900 },
+  { name: 'idle-light', state: 'idle', theme: 'light', w: 1440, h: 900 },
+  { name: 'working-narrow', state: 'working', theme: 'dark', w: 1024, h: 768 },
+  { name: 'empty-narrow', state: 'empty', theme: 'dark', w: 900, h: 700 }
+]
+
+await mkdir(shots, { recursive: true })
+
+const browser = await chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] })
+const report = []
+
+for (const item of matrix) {
+  const page = await browser.newPage({ viewport: { width: item.w, height: item.h }, deviceScaleFactor: 1 })
+  const errors = []
+  page.on('pageerror', error => errors.push(String(error)))
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+
+  await page.goto(`${base}/index.html?state=${item.state}&theme=${item.theme}&chrome=0`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('.halo-card', { timeout: 8000 }).catch(() => {})
+  await page.waitForTimeout(360)
+
+  const metrics = await page.evaluate(() => {
+    const card = document.querySelector('.halo-card')
+    const scroll = document.querySelector('.halo-scroll')
+    const head = document.querySelector('.halo-head')
+    const send = document.querySelector('.halo-send')
+    const rect = card?.getBoundingClientRect()
+
+    return {
+      card: rect ? { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) } : null,
+      viewport: { w: window.innerWidth, h: window.innerHeight },
+      scroll: scroll ? { client: scroll.clientHeight, total: scroll.scrollHeight } : null,
+      head: head ? Math.round(head.getBoundingClientRect().height) : null,
+      send: send ? Math.round(send.getBoundingClientRect().width) : null,
+      bodyOverflowX: document.body.scrollWidth > window.innerWidth + 1,
+      text: (document.querySelector('.halo-card')?.innerText || '').slice(0, 120).replace(/\n/g, ' / ')
+    }
+  })
+
+  const file = path.join(shots, `${item.name}.png`)
+  await page.screenshot({ path: file })
+  report.push({ ...item, file, errors, metrics })
+  await page.close()
+}
+
+// Compact + focus states reuse the real component's own controls.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+  await page.goto(`${base}/index.html?state=working&theme=dark&chrome=0`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('.halo-card')
+  await page.waitForTimeout(350)
+  await page.click('.halo-act[title="Collapse"]')
+  await page.waitForTimeout(320)
+  await page.screenshot({ path: path.join(shots, 'compact-dark.png') })
+
+  await page.click('.halo-id')
+  await page.waitForTimeout(320)
+  await page.click('.halo-act[title="Focus size"]')
+  await page.waitForTimeout(360)
+  await page.screenshot({ path: path.join(shots, 'focus-dark.png') })
+  await page.close()
+}
+console.log('compact + focus shots done')
+
+await browser.close()
+
+for (const row of report) {
+  console.log(`\n${row.name}  ${row.metrics.card ? `${row.metrics.card.w}×${row.metrics.card.h} @ ${row.metrics.card.x},${row.metrics.card.y}` : 'NO CARD'}`)
+  console.log(`  scroll=${row.metrics.scroll ? `${row.metrics.scroll.client}/${row.metrics.scroll.total}` : '—'} head=${row.metrics.head} send=${row.metrics.send}`)
+  console.log(`  overflowX=${row.metrics.bodyOverflowX} text="${row.metrics.text}"`)
+  if (row.errors.length) console.log(`  ERRORS: ${row.errors.join(' | ').slice(0, 400)}`)
+}
+
+console.log('\nshots:', shots)

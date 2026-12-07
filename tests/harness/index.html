@@ -1,0 +1,329 @@
+<!doctype html>
+<html data-theme="dark" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Halo — floating bot window</title>
+    <style>
+      @font-face {
+        font-family: 'OpenMono';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./assets/OpenMono-Regular.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'OpenMono';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./assets/OpenMono-Medium.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'OpenMono';
+        font-style: normal;
+        font-weight: 600;
+        font-display: swap;
+        src: url('./assets/OpenMono-SemiBold.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'OpenMono';
+        font-style: normal;
+        font-weight: 700;
+        font-display: swap;
+        src: url('./assets/OpenMono-Bold.woff2') format('woff2');
+      }
+
+      :root {
+        --titlebar-band-height: 0px;
+        --dt-font-sans: 'OpenMono', 'Inter', system-ui, sans-serif;
+        --dt-font-mono: 'OpenMono', ui-monospace, monospace;
+        --dt-primary-solid: #5b8aff;
+        --dt-primary-solid-foreground: #fcfcfc;
+        --ui-accent: #5b8aff;
+        --ui-text-primary: #ededed;
+        --ui-text-secondary: #b7b7bc;
+        --ui-text-tertiary: #8a8a90;
+        --ui-text-quaternary: #6d6d74;
+        --ui-chat-bubble-background: #1b1b1e;
+        --ui-surface-background: #1c1c1f;
+        --ui-bg-elevated: #202024;
+        --ui-bg-input: #232327;
+        --ui-base: #161616;
+        --ui-green: #6bd586;
+        --ui-red: #f17471;
+        --ui-warn: #f9b13f;
+
+        --demo-bg: #161616;
+        --demo-panel: #101011;
+        --demo-line: #242426;
+        --demo-line-soft: #1d1d1f;
+        --demo-ink: #ededed;
+        --demo-ink-2: #a5a5ab;
+        --demo-ink-3: #75757c;
+        --demo-hover: rgba(255, 255, 255, 0.045);
+        --demo-accent: #5b8aff;
+      }
+
+      :root[data-theme='light'] {
+        --dt-primary-solid: #3b6fe0;
+        --dt-primary-solid-foreground: #fbfcff;
+        --ui-accent: #3b6fe0;
+        --ui-text-primary: #1b1b1e;
+        --ui-text-secondary: #55555d;
+        --ui-text-tertiary: #77777f;
+        --ui-text-quaternary: #9a9aa2;
+        --ui-chat-bubble-background: #ffffff;
+        --ui-surface-background: #fdfdfc;
+        --ui-bg-elevated: #ffffff;
+        --ui-bg-input: #f1f1ee;
+        --ui-base: #e9e9e5;
+        --ui-green: #2f9e5a;
+        --ui-red: #cf4a48;
+        --ui-warn: #b7791f;
+
+        --demo-bg: #f3f3f0;
+        --demo-panel: #faf9f7;
+        --demo-line: #e2e1dc;
+        --demo-line-soft: #eae9e4;
+        --demo-ink: #1b1b1e;
+        --demo-ink-2: #56565e;
+        --demo-ink-3: #8a8a91;
+        --demo-hover: rgba(20, 20, 20, 0.045);
+        --demo-accent: #3b6fe0;
+      }
+
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        overflow: hidden;
+        background: var(--demo-bg);
+        color: var(--demo-ink);
+        font-family: var(--dt-font-sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .demo { display: flex; height: 100vh; }
+
+      /* ── sidebar ─────────────────────────────────────────────────────── */
+      .side {
+        width: 252px;
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px 9px 8px;
+        background: var(--demo-panel);
+        border-right: 1px solid var(--demo-line);
+      }
+      .side-top { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 10px; }
+      .brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
+      .brand-orb {
+        width: 17px; height: 17px; border-radius: 50%;
+        background: radial-gradient(circle at 32% 28%, #cfd8ff, #5b8aff 48%, #2a3f80);
+        box-shadow: 0 0 10px -2px rgba(91, 138, 255, 0.7);
+      }
+      .side-icon {
+        display: grid; place-items: center; width: 24px; height: 24px;
+        border: 0; border-radius: 6px; background: transparent; color: var(--demo-ink-3);
+      }
+      .search {
+        display: flex; align-items: center; gap: 7px;
+        height: 30px; margin: 0 2px 8px; padding: 0 9px;
+        border: 1px solid var(--demo-line); border-radius: 7px;
+        color: var(--demo-ink-3); font-size: 11.5px;
+        background: color-mix(in oklab, var(--demo-bg) 45%, transparent);
+      }
+      .search kbd { margin-left: auto; font-family: inherit; font-size: 9.5px; opacity: 0.7; }
+      .side-label {
+        margin: 8px 8px 3px;
+        font-size: 9.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+        color: var(--demo-ink-3);
+      }
+      .bot-row {
+        display: flex; align-items: center; gap: 9px;
+        min-height: 38px; padding: 5px 8px; border-radius: 7px;
+        font-size: 12px;
+      }
+      .bot-row.active { background: #1e1e20; box-shadow: inset 2px 0 0 var(--demo-accent); }
+      :root[data-theme='light'] .bot-row.active { background: #efeeea; }
+      .bot-orb {
+        width: 24px; height: 24px; border-radius: 50%; flex: none;
+        background: radial-gradient(circle at 32% 28%, #e8ddff, #8b7cf6 55%, #3d326b);
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,.12);
+      }
+      .bot-orb.b { background: radial-gradient(circle at 32% 28%, #ffe0ec, #e0729a 55%, #6b2a41); }
+      .bot-orb.c { background: radial-gradient(circle at 32% 28%, #d8fff6, #48b0a0 55%, #1d4d45); }
+      .bot-row .meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+      .bot-row b { font-size: 12.25px; font-weight: 550; }
+      .bot-row span { font-size: 10.5px; color: var(--demo-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .bot-row em {
+        flex: none; min-width: 16px; height: 16px; padding: 0 4px;
+        display: grid; place-items: center; border-radius: 99px;
+        background: color-mix(in oklab, var(--demo-accent) 18%, transparent);
+        color: var(--demo-accent); font-size: 9.5px; font-style: normal; font-weight: 600;
+      }
+      .sess {
+        display: flex; align-items: center; gap: 8px;
+        height: 30px; padding: 0 9px; border-radius: 6px;
+        font-size: 11.75px; color: var(--demo-ink-2);
+      }
+      .sess i { width: 4px; height: 4px; border-radius: 50%; background: var(--demo-ink-3); opacity: .7; }
+      .sess span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sess time { font-size: 9.5px; color: var(--demo-ink-3); }
+      .side-foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 8px 7px 2px; border-top: 1px solid var(--demo-line); font-size: 11.5px; color: var(--demo-ink-2); }
+      .side-foot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ui-green); }
+
+      /* ── main ────────────────────────────────────────────────────────── */
+      .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--demo-bg); }
+      .top {
+        display: flex; align-items: center; justify-content: space-between;
+        height: 44px; flex: none; padding: 0 14px 0 18px;
+        border-bottom: 1px solid var(--demo-line-soft);
+      }
+      .crumb { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--demo-ink-3); }
+      .crumb b { color: var(--demo-ink); font-weight: 550; }
+      .crumb svg { opacity: .55; }
+      .top-right { display: flex; align-items: center; gap: 5px; }
+      .chip {
+        display: inline-flex; align-items: center; gap: 5px;
+        height: 22px; padding: 0 7px; border-radius: 5px;
+        border: 1px solid var(--demo-line); color: var(--demo-ink-3); font-size: 10px;
+      }
+      .thread {
+        flex: 1; min-height: 0; overflow: hidden;
+        width: min(760px, 100%); margin: 0 auto; padding: 26px 28px 0;
+        display: flex; flex-direction: column; gap: 20px;
+      }
+      .day { font-size: 9.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--demo-ink-3); text-align: center; }
+      .msg { font-size: 13px; line-height: 1.66; }
+      .msg.user { align-self: flex-end; max-width: 78%; padding: 9px 12px; border-radius: 12px 12px 5px 12px; background: #1d1d1f; border: 1px solid var(--demo-line-soft); color: var(--demo-ink-2); }
+      :root[data-theme='light'] .msg.user { background: #eeeeea; }
+      .msg.bot { display: flex; gap: 10px; }
+      .msg.bot .av { width: 24px; height: 24px; flex: none; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #e8ddff, #8b7cf6 55%, #3d326b); }
+      .msg.bot .body { min-width: 0; }
+      .msg.bot b { display: block; margin-bottom: 4px; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--demo-ink-3); }
+      .msg p { margin: 0 0 8px; }
+      .msg ul { margin: 6px 0 8px; padding-left: 18px; color: var(--demo-ink-2); }
+      .msg code { font-size: .88em; padding: .1em .34em; border-radius: 4px; background: rgba(255,255,255,.07); }
+      :root[data-theme='light'] .msg code { background: rgba(20,20,20,.06); }
+      .tool-line { display: flex; align-items: center; gap: 7px; margin: 8px 0; font-size: 10.5px; color: var(--demo-ink-3); font-family: var(--dt-font-mono); }
+      .tool-line i { width: 5px; height: 5px; border-radius: 50%; background: var(--ui-green); }
+
+      .composer { flex: none; width: min(760px, 100%); margin: 0 auto; padding: 10px 28px 16px; }
+      .comp-box {
+        display: flex; align-items: center; gap: 10px;
+        min-height: 44px; padding: 7px 8px 7px 13px;
+        border: 1px solid var(--demo-line); border-radius: 11px;
+        background: #1b1b1d; color: var(--demo-ink-3); font-size: 12.5px;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.025);
+      }
+      :root[data-theme='light'] .comp-box { background: #fbfbf9; }
+      .comp-box span { flex: 1; }
+      .comp-btn {
+        width: 27px; height: 27px; flex: none; display: grid; place-items: center;
+        border-radius: 50%; background: var(--demo-accent); color: #fff; font-size: 14px;
+      }
+      .comp-meta { display: flex; justify-content: space-between; padding: 6px 3px 0; font-size: 9.5px; color: var(--demo-ink-3); }
+
+      /* ── preview controls ────────────────────────────────────────────── */
+      .harness-bar {
+        position: fixed; left: 12px; bottom: 12px; z-index: 90;
+        display: flex; align-items: center; gap: 10px;
+        padding: 6px 7px 6px 11px;
+        border: 1px solid var(--demo-line); border-radius: 10px;
+        background: color-mix(in oklab, var(--demo-panel) 92%, transparent);
+        box-shadow: 0 12px 30px -18px rgba(0,0,0,.8);
+        backdrop-filter: blur(12px);
+        font-size: 10px; color: var(--demo-ink-3);
+      }
+      .harness-brand { letter-spacing: .1em; font-weight: 600; font-size: 9px; }
+      .harness-states, .harness-theme { display: flex; gap: 2px; }
+      .harness-theme { padding-left: 8px; border-left: 1px solid var(--demo-line); }
+      .harness-btn {
+        height: 21px; padding: 0 7px; border: 0; border-radius: 5px;
+        background: transparent; color: var(--demo-ink-3);
+        font: inherit; font-size: 9.5px; cursor: pointer;
+      }
+      .harness-btn:hover { background: var(--demo-hover); color: var(--demo-ink); }
+      .harness-btn[data-on='true'] { background: color-mix(in oklab, var(--demo-accent) 16%, transparent); color: var(--demo-ink); }
+
+      /* ── harness agent orb (stub) ────────────────────────────────────── */
+      .agent-orb { position: relative; display: inline-block; border-radius: 50%; overflow: hidden; }
+      .agent-orb-art { position: absolute; inset: 0; background-size: 1600% 1600%; filter: contrast(1.08) brightness(1.05); }
+      .agent-orb-tint { position: absolute; inset: 0; background: var(--orb-tint); mix-blend-mode: color; opacity: .85; }
+      .agent-orb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+    </style>
+  </head>
+  <body>
+    <div class="demo">
+      <aside class="side">
+        <div class="side-top">
+          <div class="brand"><span class="brand-orb"></span>Hermes</div>
+          <button class="side-icon" type="button">＋</button>
+        </div>
+        <div class="search"><span>⌕</span><span>Search</span><kbd>⌘K</kbd></div>
+
+        <div class="side-label">Bots</div>
+        <div class="bot-row active">
+          <span class="bot-orb"></span>
+          <div class="meta"><b>Spark</b><span>Working · terminal</span></div>
+          <em>2</em>
+        </div>
+        <div class="bot-row">
+          <span class="bot-orb b"></span>
+          <div class="meta"><b>Atlas</b><span>Ready</span></div>
+        </div>
+        <div class="bot-row">
+          <span class="bot-orb c"></span>
+          <div class="meta"><b>Muse</b><span>Drafting the launch note</span></div>
+        </div>
+
+        <div class="side-label">Sessions</div>
+        <div class="sess"><i></i><span>Floating window geometry</span><time>now</time></div>
+        <div class="sess"><i></i><span>Plugin loader cache</span><time>12m</time></div>
+        <div class="sess"><i></i><span>Rune skin pass</span><time>1h</time></div>
+        <div class="sess"><i></i><span>Bot handoff notes</span><time>3h</time></div>
+
+        <div class="side-foot"><span class="dot"></span><span>Spark</span><span style="margin-left:auto">⌘</span></div>
+      </aside>
+
+      <main class="main">
+        <header class="top">
+          <div class="crumb">
+            Bots
+            <svg height="10" viewBox="0 0 16 16" width="10"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+            <b>Spark</b>
+          </div>
+          <div class="top-right">
+            <span class="chip">claude-sonnet-4.5</span>
+            <span class="chip">68k ctx</span>
+          </div>
+        </header>
+
+        <div class="thread">
+          <div class="day">Today</div>
+          <div class="msg user">The bot lives in a docked column. It's always taking width or it's gone. Can we make it float?</div>
+          <div class="msg bot">
+            <div class="av"></div>
+            <div class="body">
+              <b>Spark</b>
+              <p>Yes — a floating window that takes no layout width. Drag it, resize it, and collapse it to a pill when you want the canvas back.</p>
+              <div class="tool-line"><i></i> registered pane · floating</div>
+              <div class="tool-line"><i></i> resized to 448 × 632</div>
+            </div>
+          </div>
+          <div class="msg user">Good. Keep the transcript live while you're at it.</div>
+        </div>
+
+        <div class="composer">
+          <div class="comp-box"><span>Message Spark…</span><div class="comp-btn">↑</div></div>
+          <div class="comp-meta"><span>Spark · floating window</span><span>⏎ send · ⇧⏎ newline</span></div>
+        </div>
+      </main>
+    </div>
+
+    <div id="halo-root"></div>
+    <script type="module" src="./bundle.js"></script>
+  </body>
+</html>
