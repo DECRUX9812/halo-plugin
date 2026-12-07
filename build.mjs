@@ -7,7 +7,7 @@
  * single importable module with no second-stage fetches.
  */
 
-import { build } from '/home/decrux/.hermes/hermes-agent/apps/desktop/node_modules/esbuild/lib/main.js'
+import { build } from './scripts/esbuild.mjs'
 import { copyFile, mkdir } from 'node:fs/promises'
 
 const outdir = 'dist'

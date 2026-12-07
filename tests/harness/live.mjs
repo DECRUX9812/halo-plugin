@@ -1,8 +1,7 @@
 /** Live-mode gate: the real hook + event stream against a fake gateway. */
 
-import { chromium } from '/home/decrux/Code/rf-studio/node_modules/playwright-core/index.mjs'
+import { chromium, chrome } from './playwright.mjs'
 
-const chrome = '/home/decrux/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome'
 const base = process.argv[2] || 'http://127.0.0.1:4177'
 
 const browser = await chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] })

@@ -86,6 +86,16 @@ The palette row **Halo — floating bot station** toggles it at any time; its de
 
 ## Develop
 
+The deployed artefact is a single file; the harness is optional. From a fresh checkout:
+
+```bash
+npm install
+npx playwright install chromium
+node build.mjs
+```
+
+The scripts reuse a local Hermes Desktop install for esbuild/React/fonts/avatars when one is present. Override any of it with `ESBUILD_PATH`, `HERMES_DESKTOP_NODE_MODULES`, `PLAYWRIGHT_CORE`, `CHROME_PATH`, `HERMES_FONTS_DIR` or `HERMES_AVATARS_SHEET`.
+
 ```bash
 node build.mjs                          # dist/plugin.js
 

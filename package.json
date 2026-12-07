@@ -1,12 +1,18 @@
 {
   "name": "halo-plugin",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Halo — a floating bot window for Hermes Desktop",
+  "description": "Halo \u2014 a floating bot station for Hermes Desktop; the bot's screen pops out when it works.",
   "scripts": {
     "build": "node build.mjs",
     "harness": "node tests/harness/build.mjs && node tests/harness/serve.mjs",
     "shots": "node tests/harness/shoot.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
   }
 }

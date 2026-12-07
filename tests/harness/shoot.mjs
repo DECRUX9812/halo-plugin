@@ -1,13 +1,12 @@
 /** Render the real component in Chromium at each state and measure the layout. */
 
-import { chromium } from '/home/decrux/Code/rf-studio/node_modules/playwright-core/index.mjs'
+import { chromium, chrome } from './playwright.mjs'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const shots = path.join(dir, 'shots')
-const chrome = '/home/decrux/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome'
 const base = process.argv[2] || 'http://127.0.0.1:4177'
 
 const matrix = [
