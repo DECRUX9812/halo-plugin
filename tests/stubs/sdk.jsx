@@ -72,6 +72,9 @@ export const host = {
   },
   request: async () => ({}),
   requestProfile: async () => ({}),
+  profiles: {
+    list: async () => ({ profiles: [{ name: 'spark', bot_title: 'Spark', model: 'claude-sonnet-4.5' }] })
+  },
   openSession: () => {},
   newChat: () => {},
   navigate: () => {},

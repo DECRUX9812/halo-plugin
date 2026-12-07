@@ -19,7 +19,7 @@ import { bindStore, loadHidden, saveHidden } from './store.js'
 import { installStyles } from './styles.js'
 
 const ID = 'halo'
-const BUILD = 'v1.0.0'
+const BUILD = 'v1.1.0'
 const PANES_AREA = SDK.PANES_AREA || 'panes'
 const PALETTE_AREA = SDK.PALETTE_AREA || 'palette'
 
@@ -104,7 +104,7 @@ const plugin = {
           id: `${ID}.toggle`,
           label: 'Halo — floating bot window',
           keywords: ['bot', 'float', 'floating', 'window', 'chat', 'assistant', 'halo'],
-          detail: () => (visible ? 'open' : 'hidden'),
+          detail: () => `${BUILD} · ${visible ? 'open' : 'hidden'}`,
           detailVariant: 'state',
           keepOpen: true,
           run: toggle

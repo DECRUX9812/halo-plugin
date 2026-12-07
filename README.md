@@ -70,7 +70,7 @@ Already deployed as a standalone desktop plugin:
 
 The webapp loader polls the plugin root while the tab is visible. If the window does not appear, or you edited the file, run **⌘K → Reload desktop plugins** (or hard-reload the app). The first load shows a one-time toast: *Halo is on — drag the window by its header, resize from the bottom-right corner.*
 
-The palette row **Halo — floating bot window** toggles it at any time.
+The palette row **Halo — floating bot window** toggles it at any time; its detail shows the loaded build (`v1.1.0 · open`), so a stale module is visible rather than guessed.
 
 ## Develop
 
@@ -86,7 +86,9 @@ node tests/harness/build.mjs
 node tests/harness/serve.mjs 4177       # http://127.0.0.1:4177/index.html?chrome=1
 node tests/harness/shoot.mjs            # matrix screenshots + layout metrics
 node tests/harness/interact.mjs         # drag / resize / collapse / focus / send gates
+node tests/harness/live.mjs             # real hook + event stream against a fake gateway
 node tests/harness/film.mjs             # interaction clip
+node tests/harness/preview-build.mjs    # self-contained dist/halo-preview.html
 ```
 
 The harness bundles the **actual** `src/HaloWindow.jsx` with a stub `@hermes/plugin-sdk` and the app's own React; it is not a replica. Screenshots land in `tests/harness/shots/`, the clip in `tests/harness/video/`.

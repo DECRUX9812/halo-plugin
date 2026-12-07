@@ -170,6 +170,13 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 var host2 = SDK.host;
 var useValue2 = SDK.useValue;
 var pluginCtx = null;
+var fallbackAtom = (value) => typeof SDK.atom === "function" ? SDK.atom(value) : { get: () => value, listen: () => () => {
+}, subscribe: () => () => {
+} };
+var NULL_ATOM = fallbackAtom(null);
+var LOCAL_ATOM = fallbackAtom("local");
+var FALSE_ATOM = fallbackAtom(false);
+var EMPTY_ATOM = fallbackAtom("");
 function setPluginContext(ctx3) {
   pluginCtx = ctx3;
 }
@@ -366,9 +373,24 @@ function reducer(state, action) {
     case "complete": {
       const text = typeof action.text === "string" ? action.text : "";
       const status = action.status || "complete";
+      const lastLive = state.messages[state.messages.length - 1];
+      const wasStreaming = Boolean(lastLive && lastLive.role === "assistant" && lastLive.streaming);
       const sealed = sealStreaming(state.messages);
-      const last = sealed[sealed.length - 1];
-      const messages = last && last.role === "assistant" && status !== "error" ? text && text.length > last.text.length ? [...sealed.slice(0, -1), { ...last, text, streaming: false }] : sealed : text && status !== "error" ? [...sealed, { key: nextKey("m"), role: "assistant", text, startedAt: Date.now() }] : sealed;
+      let messages = sealed;
+      if (status !== "error") {
+        if (wasStreaming && text) {
+          messages = [...sealed.slice(0, -1), { ...sealed[sealed.length - 1], text, streaming: false }];
+        } else if (!wasStreaming && text.trim()) {
+          const needle = text.trim();
+          const recent = sealed.slice(-6);
+          const duplicate = recent.some(
+            (message) => message.role === "assistant" && !message.interim && message.text.trim() === needle
+          );
+          if (!duplicate && needle !== (lastLive?.text || "").trim()) {
+            messages = [...sealed, { key: nextKey("m"), role: "assistant", text, startedAt: Date.now() }];
+          }
+        }
+      }
       return {
         ...state,
         messages,
@@ -474,15 +496,15 @@ function makeRpc(profile, connectionId) {
   };
 }
 function useBotSession() {
-  const runtimeId = useValue2(host2.state.focusedSessionId);
-  const storedId = useValue2(host2.state.focusedStoredSessionId);
-  const owner = useValue2(host2.state.focusedSessionOwner);
-  const focusedProfile = useValue2(host2.state.focusedSessionProfile);
-  const activeProfile = useValue2(host2.state.profile);
-  const activeConnection = useValue2(host2.state.connectionId);
-  const busy = useValue2(host2.state.busy);
-  const focusedUsage = useValue2(host2.state.focusedUsage);
-  const activeModel = useValue2(host2.state.model);
+  const runtimeId = useValue2(host2.state.focusedSessionId || NULL_ATOM);
+  const storedId = useValue2(host2.state.focusedStoredSessionId || NULL_ATOM);
+  const owner = useValue2(host2.state.focusedSessionOwner || NULL_ATOM);
+  const focusedProfile = useValue2(host2.state.focusedSessionProfile || EMPTY_ATOM);
+  const activeProfile = useValue2(host2.state.profile || EMPTY_ATOM);
+  const activeConnection = useValue2(host2.state.connectionId || LOCAL_ATOM);
+  const busy = useValue2(host2.state.busy || FALSE_ATOM);
+  const focusedUsage = useValue2(host2.state.focusedUsage || NULL_ATOM);
+  const activeModel = useValue2(host2.state.model || EMPTY_ATOM);
   const profile = String(owner?.profile || focusedProfile || activeProfile || "default").trim() || "default";
   const connectionId = String(owner?.connectionId || activeConnection || "local").trim();
   const [meta, setMeta] = useState({ model: "", title: "" });
@@ -1953,7 +1975,7 @@ function installStyles(doc = typeof document === "undefined" ? null : document) 
 
 // src/index.jsx
 var ID = "halo";
-var BUILD = "v1.0.0";
+var BUILD = "v1.1.0";
 var PANES_AREA2 = SDK3.PANES_AREA || "panes";
 var PALETTE_AREA2 = SDK3.PALETTE_AREA || "palette";
 var ctx2 = null;
@@ -2024,7 +2046,7 @@ var plugin = {
           id: `${ID}.toggle`,
           label: "Halo \u2014 floating bot window",
           keywords: ["bot", "float", "floating", "window", "chat", "assistant", "halo"],
-          detail: () => visible ? "open" : "hidden",
+          detail: () => `${BUILD} \xB7 ${visible ? "open" : "hidden"}`,
           detailVariant: "state",
           keepOpen: true,
           run: toggle

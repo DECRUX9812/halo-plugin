@@ -19,6 +19,17 @@ const useValue = SDK.useValue
 
 let pluginCtx = null
 
+/** A missing atom on an older shell must not take the whole window down. */
+const fallbackAtom = value =>
+  typeof SDK.atom === 'function'
+    ? SDK.atom(value)
+    : { get: () => value, listen: () => () => {}, subscribe: () => () => {} }
+
+const NULL_ATOM = fallbackAtom(null)
+const LOCAL_ATOM = fallbackAtom('local')
+const FALSE_ATOM = fallbackAtom(false)
+const EMPTY_ATOM = fallbackAtom('')
+
 export function setPluginContext(ctx) {
   pluginCtx = ctx
 }
@@ -276,16 +287,31 @@ function reducer(state, action) {
     case 'complete': {
       const text = typeof action.text === 'string' ? action.text : ''
       const status = action.status || 'complete'
+      const lastLive = state.messages[state.messages.length - 1]
+      const wasStreaming = Boolean(lastLive && lastLive.role === 'assistant' && lastLive.streaming)
       const sealed = sealStreaming(state.messages)
-      const last = sealed[sealed.length - 1]
-      const messages =
-        last && last.role === 'assistant' && status !== 'error'
-          ? text && text.length > last.text.length
-            ? [...sealed.slice(0, -1), { ...last, text, streaming: false }]
-            : sealed
-          : text && status !== 'error'
-            ? [...sealed, { key: nextKey('m'), role: 'assistant', text, startedAt: Date.now() }]
-            : sealed
+      let messages = sealed
+
+      if (status !== 'error') {
+        if (wasStreaming && text) {
+          // The streamed segment IS this answer; the server's final text is
+          // the authoritative version (a silence marker trimmed, etc.).
+          messages = [...sealed.slice(0, -1), { ...sealed[sealed.length - 1], text, streaming: false }]
+        } else if (!wasStreaming && text.trim()) {
+          const needle = text.trim()
+          const recent = sealed.slice(-6)
+          const duplicate = recent.some(
+            message => message.role === 'assistant' && !message.interim && message.text.trim() === needle
+          )
+
+          // An interim commentary segment was the last row; the final answer
+          // is its own block — unless the same answer was already streamed
+          // before the commentary, in which case appending would double it.
+          if (!duplicate && needle !== (lastLive?.text || '').trim()) {
+            messages = [...sealed, { key: nextKey('m'), role: 'assistant', text, startedAt: Date.now() }]
+          }
+        }
+      }
 
       return {
         ...state,
@@ -421,15 +447,15 @@ function makeRpc(profile, connectionId) {
 }
 
 export function useBotSession() {
-  const runtimeId = useValue(host.state.focusedSessionId)
-  const storedId = useValue(host.state.focusedStoredSessionId)
-  const owner = useValue(host.state.focusedSessionOwner)
-  const focusedProfile = useValue(host.state.focusedSessionProfile)
-  const activeProfile = useValue(host.state.profile)
-  const activeConnection = useValue(host.state.connectionId)
-  const busy = useValue(host.state.busy)
-  const focusedUsage = useValue(host.state.focusedUsage)
-  const activeModel = useValue(host.state.model)
+  const runtimeId = useValue(host.state.focusedSessionId || NULL_ATOM)
+  const storedId = useValue(host.state.focusedStoredSessionId || NULL_ATOM)
+  const owner = useValue(host.state.focusedSessionOwner || NULL_ATOM)
+  const focusedProfile = useValue(host.state.focusedSessionProfile || EMPTY_ATOM)
+  const activeProfile = useValue(host.state.profile || EMPTY_ATOM)
+  const activeConnection = useValue(host.state.connectionId || LOCAL_ATOM)
+  const busy = useValue(host.state.busy || FALSE_ATOM)
+  const focusedUsage = useValue(host.state.focusedUsage || NULL_ATOM)
+  const activeModel = useValue(host.state.model || EMPTY_ATOM)
 
   const profile = String(owner?.profile || focusedProfile || activeProfile || 'default').trim() || 'default'
   const connectionId = String(owner?.connectionId || activeConnection || 'local').trim()
