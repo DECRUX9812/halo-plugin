@@ -1,14 +1,16 @@
 // src/index.jsx
-import * as SDK3 from "@hermes/plugin-sdk";
+import * as SDK5 from "@hermes/plugin-sdk";
 import { jsx as jsx3 } from "react/jsx-runtime";
 
 // src/HaloWindow.jsx
-import * as SDK2 from "@hermes/plugin-sdk";
-import { memo, useCallback as useCallback2, useEffect as useEffect2, useLayoutEffect, useRef as useRef2, useState as useState2 } from "react";
+import * as SDK3 from "@hermes/plugin-sdk";
+import { createElement, memo, useCallback as useCallback2, useEffect as useEffect3, useLayoutEffect, useRef as useRef3, useState as useState3 } from "react";
 
 // src/format.js
 var TOOL_META = {
   terminal: ["Terminal", "terminal"],
+  computer_use: ["Desktop", "monitor"],
+  screen: ["Screen", "monitor"],
   bash: ["Terminal", "terminal"],
   shell: ["Terminal", "terminal"],
   read_file: ["Read", "file"],
@@ -141,7 +143,11 @@ var PATHS = {
   pause: "M5.5 3.5v9M10.5 3.5v9",
   dots: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   pin: "M9.75 2.5l3.75 3.75-1.5 1.5-.25 2.5-2.5-2.5-4.5 4.5-.75-.75 4.5-4.5-2.5-2.5 2.5-.25 1.25-1.75z",
-  image: "M2.75 4.25a1 1 0 011-1h8.5a1 1 0 011 1v7.5a1 1 0 01-1 1h-8.5a1 1 0 01-1-1v-7.5zM2.75 10l3-3 2.25 2.25 2-2 3.25 3.25M6 6.3h.01"
+  image: "M2.75 4.25a1 1 0 011-1h8.5a1 1 0 011 1v7.5a1 1 0 01-1 1h-8.5a1 1 0 01-1-1v-7.5zM2.75 10l3-3 2.25 2.25 2-2 3.25 3.25M6 6.3h.01",
+  message: "M2.75 4.4c0-.9.7-1.65 1.6-1.65h7.3c.9 0 1.6.74 1.6 1.65v4.8c0 .9-.7 1.65-1.6 1.65H7.4L3.9 13.4v-2.55h-.55c-.33 0-.6-.27-.6-.6V4.4z",
+  monitor: "M2.5 3.25h11v7.5h-11zM6 13.25h4M8 10.75v2.5",
+  refresh: "M13 8a5 5 0 11-1.45-3.5M13 2.6v3.1H9.9",
+  copy: "M5.75 5.75h6.5a1 1 0 011 1v6.5a1 1 0 01-1 1h-6.5a1 1 0 01-1-1v-6.5a1 1 0 011-1zM3.75 10.25h-.5a1 1 0 01-1-1v-6a1 1 0 011-1h6a1 1 0 011 1v.5"
 };
 function Icon({ name, size = 16, className, style }) {
   const d = PATHS[name] || PATHS.dots;
@@ -193,6 +199,9 @@ var FALSE_ATOM = fallbackAtom(false);
 var EMPTY_ATOM = fallbackAtom("");
 function setPluginContext(ctx3) {
   pluginCtx = ctx3;
+}
+function getPluginContext() {
+  return pluginCtx;
 }
 var seq = 0;
 var nextKey = (prefix) => `${prefix}${++seq}`;
@@ -817,6 +826,19 @@ function statusLine(session, now = Date.now()) {
   return { tone: "idle", text: "Ready" };
 }
 
+// src/signal.js
+import * as SDK2 from "@hermes/plugin-sdk";
+var make = (value) => typeof SDK2.atom === "function" ? SDK2.atom(value) : {
+  get: () => value,
+  set: () => {
+  },
+  listen: () => () => {
+  },
+  subscribe: () => () => {
+  }
+};
+var screenSignal = make(null);
+
 // src/store.js
 var ctx = null;
 function bindStore(context) {
@@ -874,6 +896,224 @@ function saveHidden(hidden) {
   }
 }
 
+// src/surfaces.js
+import { useEffect as useEffect2, useRef as useRef2, useState as useState2 } from "react";
+var FRAME_MS = 900;
+var SCREEN_TOOL = /^(computer_use|screen|desktop|display)([._]|$)/i;
+var ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\)|[@-_])/g;
+var isScreenTool = (name) => SCREEN_TOOL.test(String(name || ""));
+function stripAnsi(text) {
+  return String(text || "").replace(ANSI, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+}
+function shortError(error) {
+  const raw = error && typeof error === "object" && "message" in error ? error.message : String(error || "");
+  return raw.replace(/^Error:\s*/, "").slice(0, 180);
+}
+function parseGeometry(geometry) {
+  const match = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(geometry || "").trim());
+  return match ? { w: Number(match[1]), h: Number(match[2]) } : null;
+}
+function useRealScreen({ profile, connectionId, active, retryKey }) {
+  const [feed, setFeed] = useState2({ phase: "idle", frame: null, at: 0, size: null, error: "", since: null });
+  useEffect2(() => {
+    if (!active || !profile) {
+      return void 0;
+    }
+    const rpc = makeRpc(profile, connectionId);
+    let dead = false;
+    let timer = null;
+    const schedule = (ms) => {
+      if (!dead) {
+        timer = window.setTimeout(poll, ms);
+      }
+    };
+    const preload = (url) => new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve({ w: image.naturalWidth, h: image.naturalHeight });
+      image.onerror = () => resolve(null);
+      image.src = url;
+    });
+    async function poll() {
+      if (dead) {
+        return;
+      }
+      try {
+        const status = await rpc("display.status", { profile });
+        if (dead) {
+          return;
+        }
+        if (status && status.supported === false) {
+          setFeed((current) => ({ ...current, phase: "unavailable", error: "This host does not support a bot desktop." }));
+          schedule(12e3);
+          return;
+        }
+        if (status && status.installed === false) {
+          setFeed((current) => ({
+            ...current,
+            phase: "unavailable",
+            error: "The desktop package is not installed for this profile."
+          }));
+          schedule(12e3);
+          return;
+        }
+        const geometry = parseGeometry(status?.geometry);
+        if (status && status.lease?.holder === "human") {
+          setFeed((current) => ({
+            ...current,
+            phase: "paused",
+            size: geometry || current.size,
+            error: status.lease.reason || "You have control of this desktop."
+          }));
+          schedule(1400);
+          return;
+        }
+        if (status && status.running === false) {
+          if (status.blocker) {
+            setFeed((current) => ({
+              ...current,
+              phase: current.frame ? "paused" : "waking",
+              size: geometry || current.size,
+              error: status.blocker
+            }));
+            schedule(3e3);
+            return;
+          }
+          setFeed((current) => ({ ...current, phase: current.frame ? "paused" : "waking", size: geometry || current.size, error: "" }));
+          try {
+            await rpc("display.start", { profile });
+          } catch (error) {
+            if (!dead) {
+              setFeed((current) => ({ ...current, phase: "unavailable", error: shortError(error) }));
+              schedule(6e3);
+            }
+            return;
+          }
+          schedule(500);
+          return;
+        }
+        const thumb = await rpc("display.thumbnail", { profile });
+        if (dead) {
+          return;
+        }
+        if (!thumb || thumb.suppressed) {
+          setFeed((current) => ({ ...current, phase: "paused", error: thumb?.suppressed === "human_has_control" ? "You have control of this desktop." : "" }));
+          schedule(1500);
+          return;
+        }
+        const url = thumb.data_url || thumb.dataUrl || thumb.url;
+        if (!url) {
+          setFeed((current) => ({ ...current, phase: current.frame ? "paused" : "waking", size: geometry || current.size }));
+          schedule(1e3);
+          return;
+        }
+        const size = await preload(url) || geometry;
+        if (dead) {
+          return;
+        }
+        setFeed((current) => ({ phase: "live", frame: url, at: Date.now(), size, error: "", since: current.since || Date.now() }));
+        schedule(FRAME_MS);
+      } catch (error) {
+        if (dead) {
+          return;
+        }
+        const message = shortError(error);
+        if (/not running|not started|no display|screen is stopped/i.test(message)) {
+          setFeed((current) => ({ ...current, phase: current.frame ? "paused" : "waking", error: "" }));
+          schedule(700);
+          return;
+        }
+        const missing = /unknown method|not found|unsupported|not available|not installed/i.test(message);
+        setFeed((current) => ({ ...current, phase: missing ? "unavailable" : "error", error: message }));
+        schedule(missing ? 12e3 : 2200);
+      }
+    }
+    poll();
+    return () => {
+      dead = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, profile, connectionId, retryKey]);
+  return feed;
+}
+function useFixtureScreen(fixture, active) {
+  const frames = Array.isArray(fixture.frames) ? fixture.frames : [];
+  const [index, setIndex] = useState2(0);
+  const [at, setAt] = useState2(() => Date.now());
+  useEffect2(() => {
+    if (!active || frames.length < 2) {
+      return void 0;
+    }
+    const timer = window.setInterval(() => {
+      setIndex((current) => (current + 1) % frames.length);
+      setAt(Date.now());
+    }, FRAME_MS);
+    return () => window.clearInterval(timer);
+  }, [active, frames.length]);
+  const frame = frames.length ? frames[index % frames.length] : fixture.frame || null;
+  return {
+    phase: fixture.phase || (frame ? "live" : "waking"),
+    frame,
+    at,
+    size: fixture.size || { w: 1440, h: 900 },
+    error: fixture.error || "",
+    since: fixture.since || null
+  };
+}
+var NO_FIXTURE = { phase: "idle", frame: null, size: null, error: "" };
+function useScreenFeed({ profile, connectionId, active, fixture, retryKey = 0 }) {
+  const real = useRealScreen({ profile, connectionId, active: active && !fixture, retryKey });
+  const demo = useFixtureScreen(fixture || NO_FIXTURE, active && Boolean(fixture));
+  return fixture ? demo : real;
+}
+function useConsoleFeed({ runtimeId, active, fixture }) {
+  const [lines, setLines] = useState2([]);
+  const [unread, setUnread] = useState2(0);
+  useEffect2(() => {
+    if (active) {
+      setUnread(0);
+    }
+  }, [active]);
+  useEffect2(() => {
+    const ctx3 = getPluginContext();
+    if (!ctx3?.onEvent || !runtimeId) {
+      return void 0;
+    }
+    return ctx3.onEvent("agent.terminal.output", (event) => {
+      if (event?.session_id !== runtimeId) {
+        return;
+      }
+      const chunk = String(event.payload?.chunk || "");
+      if (!chunk) {
+        return;
+      }
+      const proc = String(event.payload?.process_id || "shell");
+      setLines((current) => {
+        const last = current[current.length - 1];
+        if (last && last.proc === proc) {
+          const text = (last.text + chunk).slice(-6e4);
+          return [...current.slice(0, -1), { ...last, text, at: Date.now() }];
+        }
+        return [...current, { key: `${proc}:${Date.now()}`, proc, text: chunk.slice(-6e4), at: Date.now() }].slice(-60);
+      });
+      if (!active) {
+        setUnread((count) => count + 1);
+      }
+    });
+  }, [runtimeId, active]);
+  if (fixture) {
+    return { lines: fixture.lines || [], unread: 0, clear: () => {
+    } };
+  }
+  return {
+    lines,
+    unread,
+    clear: () => {
+      setLines([]);
+      setUnread(0);
+    }
+  };
+}
+
 // src/HaloWindow.jsx
 import { Fragment, jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
 var clamp = (value, lo, hi) => Math.min(Math.max(value, lo), hi);
@@ -884,13 +1124,13 @@ var STARTERS = [
 ];
 function orbColor(profile) {
   try {
-    return typeof SDK2.profileColor === "function" ? SDK2.profileColor(profile) : "";
+    return typeof SDK3.profileColor === "function" ? SDK3.profileColor(profile) : "";
   } catch {
     return "";
   }
 }
 function Orb({ profile, name, size }) {
-  const AgentOrb2 = SDK2.AgentOrb;
+  const AgentOrb2 = SDK3.AgentOrb;
   if (AgentOrb2) {
     try {
       return /* @__PURE__ */ jsx2(AgentOrb2, { profile, size });
@@ -900,7 +1140,7 @@ function Orb({ profile, name, size }) {
   return /* @__PURE__ */ jsx2("span", { className: "halo-orb-fallback", style: { width: size, height: size }, children: String(name || "H").slice(0, 1).toUpperCase() });
 }
 var Markdown = memo(function Markdown2({ text }) {
-  const MessageTextContent2 = SDK2.MessageTextContent;
+  const MessageTextContent2 = SDK3.MessageTextContent;
   if (MessageTextContent2) {
     try {
       return /* @__PURE__ */ jsx2("div", { className: "halo-md", children: /* @__PURE__ */ jsx2(MessageTextContent2, { text }) });
@@ -975,6 +1215,305 @@ function Empty({ name, profile, onChip }) {
     ] }, item.text)) })
   ] });
 }
+var TABS = [
+  { id: "chat", label: "Chat", icon: "message" },
+  { id: "screen", label: "Screen", icon: "monitor" },
+  { id: "console", label: "Console", icon: "terminal" },
+  { id: "preview", label: "Preview", icon: "globe" }
+];
+var TAB_PREF = {
+  screen: { w: 820, h: 650 },
+  console: { w: 620, h: 540 },
+  preview: { w: 720, h: 600 }
+};
+function useNow(active) {
+  const [now, setNow] = useState3(() => Date.now());
+  useEffect3(() => {
+    if (!active) {
+      return void 0;
+    }
+    const timer = window.setInterval(() => setNow(Date.now()), 1e3);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
+function normalizeUrl(raw) {
+  const text = String(raw || "").trim();
+  if (!text) {
+    return "";
+  }
+  if (/^(https?|file):\/\//i.test(text)) {
+    return text;
+  }
+  if (text.startsWith("/")) {
+    return text;
+  }
+  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(text)) {
+    return `http://${text}`;
+  }
+  if (/^[\w.-]+\.[a-z]{2,}(:\d+)?(\/|$)/i.test(text)) {
+    return `https://${text}`;
+  }
+  return text;
+}
+function lineTone(row) {
+  const text = String(row);
+  if (/(^|\s)(error|failed|failure|traceback|exception|✗)/i.test(text)) {
+    return "bad";
+  }
+  if (/(^|\s)(ok|pass|passed|done|success|complete|✓)/i.test(text)) {
+    return "ok";
+  }
+  if (/^\s*(\$|>|#|❯)\s/.test(text)) {
+    return "cmd";
+  }
+  return "";
+}
+function ScreenPanel({ feed, session, auto, onAuto, onRetry, onFocus }) {
+  const stageRef = useRef3(null);
+  const [zoom, setZoom] = useState3(false);
+  const now = useNow(feed.phase === "live");
+  const live = feed.phase === "live";
+  const age = live && feed.at ? Math.max(0, Math.round((now - feed.at) / 1e3)) : 0;
+  const running = [...session.messages].reverse().find((message) => message.role === "tool" && message.status === "running");
+  const toolLine = running ? `${toolMeta(running.name).label}${running.startedAt ? ` \xB7 ${elapsed(running.startedAt)}` : ""}` : session.activity?.text || (session.busy ? "Working" : "Idle");
+  const label = { live: "LIVE", waking: "WAKING", paused: "PAUSED", error: "LOST", unavailable: "OFFLINE", idle: "READY" }[feed.phase] || "READY";
+  const toggleZoom = useCallback2(() => {
+    setZoom((current) => {
+      const next = !current;
+      window.requestAnimationFrame(() => {
+        const element = stageRef.current;
+        if (element && next) {
+          element.scrollLeft = Math.max(0, (element.scrollWidth - element.clientWidth) / 2);
+          element.scrollTop = Math.max(0, (element.scrollHeight - element.clientHeight) / 2);
+        }
+      });
+      return next;
+    });
+  }, []);
+  const detail = feed.phase === "waking" ? "First boot can take a few seconds." : feed.phase === "paused" ? feed.error || "The preview pauses while a human has control of this desktop." : feed.phase === "error" || feed.phase === "unavailable" ? feed.error || "The desktop feed stopped answering." : feed.phase === "idle" ? "This tab fills as soon as the bot\u2019s desktop is running." : "";
+  return /* @__PURE__ */ jsxs2("div", { className: "halo-screen", children: [
+    /* @__PURE__ */ jsxs2("div", { className: "halo-screen-bar", children: [
+      /* @__PURE__ */ jsxs2("span", { className: "halo-live", "data-phase": feed.phase, children: [
+        /* @__PURE__ */ jsx2("i", {}),
+        /* @__PURE__ */ jsx2("span", { children: label })
+      ] }),
+      /* @__PURE__ */ jsxs2("span", { className: "halo-screen-name", children: [
+        session.name,
+        "\u2019s desktop"
+      ] }),
+      live ? /* @__PURE__ */ jsxs2("span", { className: "halo-screen-age", children: [
+        age,
+        "s ago"
+      ] }) : null,
+      /* @__PURE__ */ jsx2("span", { className: "halo-screen-spacer" }),
+      /* @__PURE__ */ jsxs2("span", { className: "halo-zoomset", role: "group", "aria-label": "Zoom", children: [
+        /* @__PURE__ */ jsx2("button", { "data-on": zoom ? "false" : "true", onClick: () => setZoom(false), type: "button", children: "Fit" }),
+        /* @__PURE__ */ jsx2("button", { "data-on": zoom ? "true" : "false", onClick: toggleZoom, type: "button", children: "100%" })
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxs2(
+      "div",
+      {
+        className: "halo-screen-stage",
+        "data-phase": feed.phase,
+        "data-zoom": zoom ? "true" : "false",
+        onDoubleClick: toggleZoom,
+        ref: stageRef,
+        children: [
+          feed.frame ? /* @__PURE__ */ jsx2("img", { alt: "", className: "halo-screen-img", draggable: false, src: feed.frame }) : null,
+          /* @__PURE__ */ jsx2("span", { className: "halo-screen-shade" }),
+          feed.phase !== "live" ? /* @__PURE__ */ jsxs2("div", { className: "halo-screen-veil", children: [
+            feed.phase === "waking" ? /* @__PURE__ */ jsx2("span", { className: "halo-screen-spinner" }) : null,
+            /* @__PURE__ */ jsx2("b", { children: feed.phase === "waking" ? "Waking the desktop" : feed.phase === "paused" ? "Preview paused" : feed.phase === "unavailable" ? "No desktop to show" : feed.phase === "error" ? "Screen lost" : "Screen ready" }),
+            /* @__PURE__ */ jsx2("p", { children: detail }),
+            feed.phase === "error" || feed.phase === "unavailable" ? /* @__PURE__ */ jsx2("button", { className: "halo-screen-retry", onClick: onRetry, type: "button", children: "Try again" }) : null
+          ] }) : null,
+          /* @__PURE__ */ jsxs2("div", { className: "halo-screen-hud", children: [
+            /* @__PURE__ */ jsx2("span", { className: "halo-screen-tool", children: live ? toolLine : "\u2014" }),
+            /* @__PURE__ */ jsx2("span", { className: "halo-screen-fps", children: live ? zoom ? "100% \xB7 scroll to pan" : "1 fps" : "" })
+          ] })
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsxs2("div", { className: "halo-screen-foot", children: [
+      /* @__PURE__ */ jsxs2("label", { className: "halo-switch", children: [
+        /* @__PURE__ */ jsx2("input", { checked: auto, onChange: (event) => onAuto(event.target.checked), type: "checkbox" }),
+        /* @__PURE__ */ jsx2("i", {}),
+        /* @__PURE__ */ jsx2("span", { children: "Pop out when a bot uses its screen" })
+      ] }),
+      /* @__PURE__ */ jsx2("span", { className: "halo-screen-note", children: "Read-only" })
+    ] })
+  ] });
+}
+function ConsolePanel({ feed, session }) {
+  const scrollRef = useRef3(null);
+  const [atBottom, setAtBottom] = useState3(true);
+  const [copied, setCopied] = useState3(false);
+  const lines = feed.lines || [];
+  useEffect3(() => {
+    const element = scrollRef.current;
+    if (element && atBottom) {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [lines, atBottom]);
+  const onScroll = useCallback2(() => {
+    const element = scrollRef.current;
+    if (element) {
+      setAtBottom(element.scrollHeight - element.scrollTop - element.clientHeight < 40);
+    }
+  }, []);
+  const copy = useCallback2(async () => {
+    try {
+      await navigator.clipboard.writeText(lines.map((line) => stripAnsi(line.text)).join("\n"));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    } catch {
+    }
+  }, [lines]);
+  return /* @__PURE__ */ jsxs2("div", { className: "halo-console", children: [
+    /* @__PURE__ */ jsxs2("div", { className: "halo-console-bar", children: [
+      /* @__PURE__ */ jsxs2("span", { className: "halo-console-title", children: [
+        /* @__PURE__ */ jsx2(Icon, { name: "terminal", size: 11 }),
+        /* @__PURE__ */ jsx2("span", { children: "Terminal output" })
+      ] }),
+      /* @__PURE__ */ jsxs2("span", { className: "halo-console-state", "data-live": session.busy ? "true" : "false", children: [
+        /* @__PURE__ */ jsx2("i", {}),
+        /* @__PURE__ */ jsx2("span", { children: session.busy ? "streaming" : "idle" })
+      ] }),
+      /* @__PURE__ */ jsx2("span", { className: "halo-console-spacer" }),
+      lines.length ? /* @__PURE__ */ jsx2("button", { className: "halo-console-btn", onClick: () => void copy(), type: "button", children: copied ? "Copied" : "Copy" }) : null,
+      lines.length ? /* @__PURE__ */ jsx2("button", { className: "halo-console-btn", onClick: feed.clear, type: "button", children: "Clear" }) : null
+    ] }),
+    /* @__PURE__ */ jsx2("div", { className: "halo-console-scroll", onScroll, ref: scrollRef, children: lines.length ? lines.map((line) => /* @__PURE__ */ jsxs2("div", { className: "halo-console-block", children: [
+      /* @__PURE__ */ jsxs2("div", { className: "halo-console-proc", children: [
+        /* @__PURE__ */ jsx2("i", {}),
+        /* @__PURE__ */ jsx2("span", { children: line.proc })
+      ] }),
+      stripAnsi(line.text).split("\n").map((row, index) => row ? /* @__PURE__ */ jsx2("pre", { className: "halo-console-line", "data-tone": lineTone(row), children: row }, index) : null)
+    ] }, line.key)) : /* @__PURE__ */ jsxs2("div", { className: "halo-console-empty", children: [
+      /* @__PURE__ */ jsx2("span", { className: "halo-console-empty-icon", children: /* @__PURE__ */ jsx2(Icon, { name: "terminal", size: 16 }) }),
+      /* @__PURE__ */ jsx2("b", { children: "No terminal output yet" }),
+      /* @__PURE__ */ jsxs2("p", { children: [
+        "When ",
+        session.name,
+        " runs a command, the output streams here \u2014 read-only, no shell to break."
+      ] })
+    ] }) }),
+    /* @__PURE__ */ jsxs2("div", { className: "halo-console-foot", children: [
+      /* @__PURE__ */ jsx2("span", { children: "Console \xB7 read-only" }),
+      /* @__PURE__ */ jsx2("span", { className: "halo-console-spacer" }),
+      /* @__PURE__ */ jsx2("span", { children: "agent.terminal.output" })
+    ] }),
+    !atBottom && lines.length ? /* @__PURE__ */ jsx2(
+      "button",
+      {
+        className: "halo-console-jump",
+        onClick: () => {
+          const element = scrollRef.current;
+          if (element) {
+            element.scrollTop = element.scrollHeight;
+            setAtBottom(true);
+          }
+        },
+        type: "button",
+        children: "Latest"
+      }
+    ) : null
+  ] });
+}
+function PreviewPanel({ initial, session }) {
+  const stored = (() => {
+    try {
+      return getPluginContext()?.storage?.get("preview-target", "") || "";
+    } catch {
+      return "";
+    }
+  })();
+  const [value, setValue] = useState3(() => initial || stored);
+  const [target, setTarget] = useState3(() => initial || stored);
+  const [nonce, setNonce] = useState3(0);
+  const isElectron = typeof window !== "undefined" && (Boolean(window.hermesDesktop) || /Electron/i.test(navigator.userAgent));
+  const open = useCallback2((raw) => {
+    const next = normalizeUrl(raw);
+    if (!next) {
+      return;
+    }
+    setValue(next);
+    setTarget(next);
+    try {
+      getPluginContext()?.storage?.set("preview-target", next);
+    } catch {
+    }
+  }, []);
+  const reload = useCallback2(() => setNonce((count) => count + 1), []);
+  return /* @__PURE__ */ jsxs2("div", { className: "halo-preview", children: [
+    /* @__PURE__ */ jsxs2(
+      "form",
+      {
+        className: "halo-preview-bar",
+        onSubmit: (event) => {
+          event.preventDefault();
+          open(value);
+        },
+        children: [
+          /* @__PURE__ */ jsx2(Icon, { className: "halo-preview-globe", name: "globe", size: 12 }),
+          /* @__PURE__ */ jsx2(
+            "input",
+            {
+              "aria-label": "Preview URL",
+              className: "halo-preview-input",
+              onChange: (event) => setValue(event.target.value),
+              placeholder: "Paste a URL \u2014 a local app, a doc, a dashboard\u2026",
+              spellCheck: false,
+              value
+            }
+          ),
+          /* @__PURE__ */ jsx2("button", { className: "halo-preview-open", disabled: !value.trim(), type: "submit", children: "Open" }),
+          /* @__PURE__ */ jsx2("button", { className: "halo-preview-btn", disabled: !target, onClick: reload, title: "Reload", type: "button", children: /* @__PURE__ */ jsx2(Icon, { name: "refresh", size: 12 }) }),
+          /* @__PURE__ */ jsx2(
+            "button",
+            {
+              className: "halo-preview-btn",
+              disabled: !target,
+              onClick: () => window.open(target, "_blank", "noopener,noreferrer"),
+              title: "Open in a window",
+              type: "button",
+              children: /* @__PURE__ */ jsx2(Icon, { name: "external", size: 12 })
+            }
+          )
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsx2("div", { className: "halo-preview-stage", children: target ? isElectron ? createElement("webview", {
+      allowpopups: "true",
+      className: "halo-preview-frame",
+      key: `webview-${nonce}`,
+      partition: "persist:halo-preview",
+      src: target
+    }) : /* @__PURE__ */ jsx2(
+      "iframe",
+      {
+        className: "halo-preview-frame",
+        referrerPolicy: "no-referrer",
+        sandbox: "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads",
+        src: target,
+        title: "Halo preview"
+      },
+      `iframe-${nonce}`
+    ) : /* @__PURE__ */ jsxs2("div", { className: "halo-preview-empty", children: [
+      /* @__PURE__ */ jsx2("span", { className: "halo-preview-empty-icon", children: /* @__PURE__ */ jsx2(Icon, { name: "globe", size: 18 }) }),
+      /* @__PURE__ */ jsx2("b", { children: "Any surface, beside your work" }),
+      /* @__PURE__ */ jsx2("p", { children: "Paste a URL to a local app, a dashboard, or a doc. It opens here without leaving the workspace." }),
+      /* @__PURE__ */ jsx2("div", { className: "halo-preview-chips", children: ["http://localhost:3000", "http://localhost:8000", "https://hermes-agent.nousresearch.com/docs"].map((url) => /* @__PURE__ */ jsx2("button", { onClick: () => open(url), type: "button", children: url.replace(/^https?:\/\//, "") }, url)) })
+    ] }) }),
+    /* @__PURE__ */ jsxs2("div", { className: "halo-preview-foot", children: [
+      /* @__PURE__ */ jsx2("span", { children: target ? "Web surface" : `${session.name} \xB7 no target` }),
+      /* @__PURE__ */ jsx2("span", { className: "halo-preview-spacer" }),
+      target ? /* @__PURE__ */ jsx2("button", { onClick: () => window.open(target, "_blank", "noopener,noreferrer"), type: "button", children: "Can\u2019t embed? Open \u2197" }) : null
+    ] })
+  ] });
+}
 function equal(a, b) {
   return Boolean(a && b && a.w === b.w && a.h === b.h && a.right === b.right && a.bottom === b.bottom);
 }
@@ -997,8 +1536,8 @@ function layoutStyle(stage, geo) {
   };
 }
 function useTicker(active) {
-  const [, setTick] = useState2(0);
-  useEffect2(() => {
+  const [, setTick] = useState3(0);
+  useEffect3(() => {
     if (!active) {
       return void 0;
     }
@@ -1006,27 +1545,43 @@ function useTicker(active) {
     return () => window.clearInterval(timer);
   }, [active]);
 }
-function HaloView({ session, onHide }) {
-  const layerRef = useRef2(null);
-  const cardRef = useRef2(null);
-  const scrollRef = useRef2(null);
-  const inputRef = useRef2(null);
-  const [stage, setStage] = useState2({ w: 0, h: 0, top: 0 });
-  const [geo, setGeo] = useState2(() => loadLayout());
-  const [compact, setCompact] = useState2(() => loadLayout().compact === true);
-  const [focus, setFocus] = useState2(false);
-  const [dragging, setDragging] = useState2(false);
-  const [live, setLive] = useState2(false);
-  const [value, setValue] = useState2("");
-  const [atBottom, setAtBottom] = useState2(true);
-  const drag = useRef2(null);
-  const resize = useRef2(null);
-  const suppressClick = useRef2(false);
-  const geoRef = useRef2(geo);
+function HaloView({ session, onHide, defaultTab = "chat", preview }) {
+  const layerRef = useRef3(null);
+  const cardRef = useRef3(null);
+  const scrollRef = useRef3(null);
+  const inputRef = useRef3(null);
+  const [stage, setStage] = useState3({ w: 0, h: 0, top: 0 });
+  const [geo, setGeo] = useState3(() => loadLayout());
+  const [compact, setCompact] = useState3(() => loadLayout().compact === true);
+  const [focus, setFocus] = useState3(false);
+  const [dragging, setDragging] = useState3(false);
+  const [live, setLive] = useState3(false);
+  const [value, setValue] = useState3("");
+  const [atBottom, setAtBottom] = useState3(true);
+  const [tab, setTab] = useState3(defaultTab);
+  const [flash, setFlash] = useState3(false);
+  const [retryKey, setRetryKey] = useState3(0);
+  const [pageHidden, setPageHidden] = useState3(false);
+  const [auto, setAuto] = useState3(() => {
+    try {
+      return getPluginContext()?.storage?.get("auto-screen", true) !== false;
+    } catch {
+      return true;
+    }
+  });
+  const drag = useRef3(null);
+  const resize = useRef3(null);
+  const suppressClick = useRef3(false);
+  const geoRef = useRef3(geo);
+  const tabRef = useRef3(defaultTab);
+  const tabGeos = useRef3({});
+  const seenSignal = useRef3(0);
+  const booted = useRef3(false);
   geoRef.current = geo;
+  const signal = SDK3.useValue(screenSignal);
   const status = statusLine(session);
   const busy = Boolean(session.busy);
-  useTicker(busy);
+  useTicker(busy || tab === "screen" || tab === "console");
   const measure = useCallback2(() => {
     const element = layerRef.current;
     if (!element) {
@@ -1049,7 +1604,7 @@ function HaloView({ session, onHide }) {
       window.removeEventListener("resize", measure);
     };
   }, [measure]);
-  useEffect2(() => {
+  useEffect3(() => {
     if (!stage.w || !stage.h) {
       return;
     }
@@ -1058,16 +1613,17 @@ function HaloView({ session, onHide }) {
       return equal(current, next) ? current : next;
     });
   }, [stage.w, stage.h]);
+  const focusBounds = tab === "screen" ? { w: 1120, h: 834 } : tab === "preview" ? { w: 1040, h: 800 } : tab === "console" ? { w: 920, h: 780 } : { w: 676, h: 848 };
   const focusSize = {
-    w: Math.min(676, Math.max(LIMITS.minW, stage.w - LIMITS.edge * 2)),
-    h: Math.min(848, Math.max(LIMITS.minH, stage.h - (stage.top || 0) - LIMITS.edge * 2)),
+    w: Math.min(focusBounds.w, Math.max(LIMITS.minW, stage.w - LIMITS.edge * 2)),
+    h: Math.min(focusBounds.h, Math.max(LIMITS.minH, stage.h - (stage.top || 0) - LIMITS.edge * 2)),
     right: LIMITS.edge,
     bottom: LIMITS.edge
   };
   const compactGeo = (() => {
     const topGuard = stage.top || 0;
-    const w = clamp(Math.max(340, geo.w), Math.min(LIMITS.minW, stage.w - LIMITS.edge * 2), Math.max(280, stage.w - LIMITS.edge * 2));
-    const h = 84;
+    const w = clamp(Math.min(Math.max(300, geo.w), 380), Math.min(LIMITS.minW, stage.w - LIMITS.edge * 2), Math.max(280, stage.w - LIMITS.edge * 2));
+    const h = 66;
     const right = clamp(geo.right, LIMITS.margin, Math.max(LIMITS.margin, stage.w - w - LIMITS.margin));
     const bottom = clamp(geo.bottom, LIMITS.margin, Math.max(LIMITS.margin, stage.h - h - topGuard - LIMITS.margin));
     return { w, h, right, bottom };
@@ -1077,6 +1633,73 @@ function HaloView({ session, onHide }) {
     setGeo(next);
     saveLayout({ ...next, compact });
   }, [compact]);
+  const setAutoMode = useCallback2((next) => {
+    setAuto(next);
+    try {
+      getPluginContext()?.storage?.set("auto-screen", next);
+    } catch {
+    }
+  }, []);
+  const screenFixture = session.__fixture ? session.screen : null;
+  const consoleFixture = session.__fixture ? session.console : null;
+  const screenFeed = useScreenFeed({
+    profile: session.profile,
+    connectionId: session.connectionId,
+    active: tab === "screen" && !compact && !pageHidden,
+    fixture: screenFixture,
+    retryKey
+  });
+  const consoleFeed = useConsoleFeed({
+    runtimeId: session.runtimeId,
+    active: tab === "console" && !compact,
+    fixture: consoleFixture
+  });
+  useEffect3(() => {
+    const onVisibility = () => setPageHidden(Boolean(document.hidden));
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  const selectTab = useCallback2(
+    (next) => {
+      if (tabRef.current === next) {
+        return;
+      }
+      const from = tabRef.current;
+      tabGeos.current[from] = geoRef.current;
+      tabRef.current = next;
+      setTab(next);
+      const pref = TAB_PREF[next];
+      let target = geoRef.current;
+      if (next === "chat") {
+        target = tabGeos.current.chat || geoRef.current;
+      } else if (pref) {
+        target = { ...target, w: Math.max(target.w, pref.w), h: Math.max(target.h, pref.h) };
+      }
+      const clamped = clampGeo(target, stage);
+      if (!equal(clamped, geoRef.current)) {
+        setGeo(clamped);
+        saveLayout({ ...clamped, compact });
+      }
+    },
+    [compact, stage]
+  );
+  useEffect3(() => {
+    if (booted.current || !stage.w || !stage.h) {
+      return;
+    }
+    booted.current = true;
+    const pref = TAB_PREF[tabRef.current];
+    if (!pref) {
+      return;
+    }
+    const clamped = clampGeo(
+      { ...geoRef.current, w: Math.max(geoRef.current.w, pref.w), h: Math.max(geoRef.current.h, pref.h) },
+      stage
+    );
+    if (!equal(clamped, geoRef.current)) {
+      persist(clamped);
+    }
+  }, [stage.w, stage.h, persist]);
   const setCompactMode = useCallback2(
     (next) => {
       setCompact(next);
@@ -1087,6 +1710,20 @@ function HaloView({ session, onHide }) {
     },
     []
   );
+  const selectTabRef = useRef3(null);
+  selectTabRef.current = selectTab;
+  useEffect3(() => {
+    if (!signal || !signal.at || signal.at <= seenSignal.current) {
+      return;
+    }
+    seenSignal.current = signal.at;
+    if (compact) {
+      setCompactMode(false);
+    }
+    selectTabRef.current?.("screen");
+    setFlash(true);
+    window.setTimeout(() => setFlash(false), 1200);
+  }, [signal, compact, setCompactMode]);
   const onHeadPointerDown = useCallback2(
     (event) => {
       if (event.button !== 0 || event.target.closest("[data-halo-no-drag],button,input,textarea,a")) {
@@ -1249,10 +1886,10 @@ function HaloView({ session, onHide }) {
   const last = session.messages[session.messages.length - 1];
   const streamLength = last && last.text ? last.text.length : 0;
   const messageCount = session.messages.length;
-  useEffect2(() => {
+  useEffect3(() => {
     setAtBottom(true);
   }, [session.runtimeId]);
-  useEffect2(() => {
+  useEffect3(() => {
     const element = scrollRef.current;
     if (!element || !atBottom) {
       return;
@@ -1308,8 +1945,10 @@ function HaloView({ session, onHide }) {
   const tint = orbColor(session.profile);
   const visible2 = stage.w > 0 && stage.h > 0;
   const cardStyle = visible2 ? layoutStyle(stage, effective) : { opacity: 0 };
-  const statusText = status.text;
-  const since = status.since || session.turnStartedAt;
+  const headStatus = tab === "screen" ? screenFeed.phase === "live" ? { tone: "live", text: "Screen" } : screenFeed.phase === "waking" ? { tone: "busy", text: "Waking the desktop" } : screenFeed.phase === "paused" ? { tone: "idle", text: "Preview paused" } : screenFeed.phase === "unavailable" ? { tone: "error", text: "No desktop" } : screenFeed.phase === "error" ? { tone: "error", text: "Screen lost" } : { tone: "idle", text: "Screen" } : tab === "console" ? { tone: consoleFeed.lines.length ? "busy" : "idle", text: consoleFeed.lines.length ? "Terminal output" : "No output yet" } : tab === "preview" ? { tone: "idle", text: "Preview" } : status;
+  const statusText = headStatus.text;
+  const compactText = tab === "screen" ? screenFeed.phase === "live" ? "Screen \xB7 live" : screenFeed.phase === "waking" ? "Waking screen" : screenFeed.phase === "paused" ? "Screen paused" : "Screen" : tab === "console" ? "Terminal output" : tab === "preview" ? "Preview" : statusText;
+  const since = tab === "chat" ? headStatus.since || session.turnStartedAt : headStatus.since;
   const usage = session.usage || {};
   const contextPercent = typeof usage.context_percent === "number" ? usage.context_percent : null;
   const model = modelLabel(session.model);
@@ -1322,11 +1961,15 @@ function HaloView({ session, onHide }) {
       "data-busy": busy ? "true" : "false",
       "data-compact": compact ? "true" : "false",
       "data-dragging": dragging ? "true" : "false",
+      "data-flash": flash ? "true" : "false",
+      "data-tab": tab,
+      "data-narrow": effective.w < 540 ? "true" : "false",
       ref: cardRef,
       style: { ...cardStyle, ...tint ? { "--halo-tint": tint } : {} },
       children: [
         /* @__PURE__ */ jsx2("div", { className: "halo-aura" }),
         /* @__PURE__ */ jsx2("span", { className: "halo-dragpill" }),
+        flash ? /* @__PURE__ */ jsx2("span", { className: "halo-pop-ring" }) : null,
         /* @__PURE__ */ jsxs2(
           "div",
           {
@@ -1353,8 +1996,8 @@ function HaloView({ session, onHide }) {
               /* @__PURE__ */ jsxs2("div", { className: "halo-id", children: [
                 /* @__PURE__ */ jsx2("span", { className: "halo-name", children: session.name }),
                 /* @__PURE__ */ jsxs2("span", { className: "halo-status", children: [
-                  /* @__PURE__ */ jsx2("i", { className: "halo-dot", "data-tone": status.tone }),
-                  /* @__PURE__ */ jsx2("span", { className: "halo-status-text", children: statusText }),
+                  /* @__PURE__ */ jsx2("i", { className: "halo-dot", "data-tone": headStatus.tone }),
+                  /* @__PURE__ */ jsx2("span", { className: "halo-status-text", children: compact ? compactText : statusText }),
                   busy && since ? /* @__PURE__ */ jsxs2("span", { className: "halo-elapsed", children: [
                     "\xB7 ",
                     elapsed(since)
@@ -1386,7 +2029,29 @@ function HaloView({ session, onHide }) {
           }
         ),
         busy ? /* @__PURE__ */ jsx2("div", { className: "halo-sweep" }) : null,
-        /* @__PURE__ */ jsxs2("div", { className: "halo-body", children: [
+        !compact ? /* @__PURE__ */ jsxs2("div", { className: "halo-tabs", role: "tablist", children: [
+          TABS.map((item) => /* @__PURE__ */ jsxs2(
+            "button",
+            {
+              "aria-selected": tab === item.id,
+              className: "halo-tab",
+              "data-on": tab === item.id ? "true" : "false",
+              onClick: () => selectTab(item.id),
+              role: "tab",
+              type: "button",
+              children: [
+                /* @__PURE__ */ jsx2(Icon, { name: item.icon, size: 12 }),
+                /* @__PURE__ */ jsx2("span", { children: item.label }),
+                item.id === "screen" && tab !== "screen" && screenFeed.phase === "live" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "live" }) : null,
+                item.id === "screen" && tab !== "screen" && screenFeed.phase === "waking" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "wake" }) : null,
+                item.id === "console" && consoleFeed.unread > 0 && tab !== "console" ? /* @__PURE__ */ jsx2("i", { className: "halo-tab-dot", "data-tone": "unread" }) : null
+              ]
+            },
+            item.id
+          )),
+          /* @__PURE__ */ jsx2("span", { className: "halo-tabs-spacer" })
+        ] }) : null,
+        /* @__PURE__ */ jsx2("div", { className: "halo-body", "data-tab": tab, children: tab === "chat" ? /* @__PURE__ */ jsxs2(Fragment, { children: [
           session.loading && !hasThread ? /* @__PURE__ */ jsxs2("div", { className: "halo-skeleton", style: { padding: "14px 16px" }, children: [
             /* @__PURE__ */ jsx2("i", {}),
             /* @__PURE__ */ jsx2("i", {}),
@@ -1450,7 +2115,17 @@ function HaloView({ session, onHide }) {
               ] })
             ] })
           ] })
-        ] }),
+        ] }) : tab === "screen" ? /* @__PURE__ */ jsx2(
+          ScreenPanel,
+          {
+            auto,
+            feed: screenFeed,
+            onAuto: setAutoMode,
+            onFocus: toggleFocus,
+            onRetry: () => setRetryKey((key) => key + 1),
+            session
+          }
+        ) : tab === "console" ? /* @__PURE__ */ jsx2(ConsolePanel, { feed: consoleFeed, session }) : /* @__PURE__ */ jsx2(PreviewPanel, { initial: preview, session }) }),
         !compact ? ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((edge) => /* @__PURE__ */ jsx2(
           "span",
           {
@@ -1467,16 +2142,86 @@ function HaloView({ session, onHide }) {
     }
   ) });
 }
-function LiveHalo({ onHide }) {
+function LiveHalo({ onHide, defaultTab, preview }) {
   const session = useBotSession();
-  return /* @__PURE__ */ jsx2(HaloView, { onHide, session });
+  return /* @__PURE__ */ jsx2(HaloView, { defaultTab, onHide, preview, session });
 }
 function HaloWindow(props) {
   if (props.fixture) {
-    return /* @__PURE__ */ jsx2(HaloView, { onHide: props.onHide || (() => {
-    }), session: props.fixture });
+    return /* @__PURE__ */ jsx2(
+      HaloView,
+      {
+        defaultTab: props.defaultTab,
+        onHide: props.onHide || (() => {
+        }),
+        preview: props.preview,
+        session: props.fixture
+      }
+    );
   }
-  return /* @__PURE__ */ jsx2(LiveHalo, { onHide: props.onHide });
+  return /* @__PURE__ */ jsx2(LiveHalo, { defaultTab: props.defaultTab, onHide: props.onHide, preview: props.preview });
+}
+
+// src/auto.js
+import * as SDK4 from "@hermes/plugin-sdk";
+var POP_COOLDOWN_MS = 15e3;
+var lastPop = 0;
+function bindAutoScreen(ctx3, { show: show2 } = {}) {
+  if (!ctx3?.onEvent) {
+    return () => {
+    };
+  }
+  const autoEnabled = () => {
+    try {
+      return ctx3.storage?.get?.("auto-screen", true) !== false;
+    } catch {
+      return true;
+    }
+  };
+  const pop = (tool) => {
+    if (!autoEnabled()) {
+      return;
+    }
+    const now = Date.now();
+    if (now - lastPop < POP_COOLDOWN_MS) {
+      return;
+    }
+    lastPop = now;
+    screenSignal.set({ at: now, tool });
+    try {
+      show2?.();
+    } catch {
+    }
+  };
+  const offTool = ctx3.onEvent("tool.start", (event) => {
+    if (!event?.session_id || !isScreenTool(event.payload?.name)) {
+      return;
+    }
+    const focused = SDK4.host.state?.focusedSessionId?.get?.();
+    if (focused && event.session_id !== focused) {
+      return;
+    }
+    pop(String(event.payload?.name || "computer_use"));
+  });
+  const offStatus = ctx3.onEvent("display.status", (event) => {
+    const payload = event?.payload || {};
+    if (payload.running !== true) {
+      return;
+    }
+    const active = SDK4.host.state?.profile?.get?.();
+    if (payload.profile && active && payload.profile !== active) {
+      return;
+    }
+    pop("display");
+  });
+  return () => {
+    for (const dispose of [offTool, offStatus]) {
+      try {
+        dispose?.();
+      } catch {
+      }
+    }
+  };
 }
 
 // src/styles.js
@@ -1547,7 +2292,7 @@ var CSS = String.raw`
   animation: halo-in 240ms cubic-bezier(0.2, 0.85, 0.2, 1);
   transition: box-shadow 180ms ease, border-color 180ms ease;
 }
-.halo-card[data-compact="true"] { border-radius: 16px; }
+.halo-card[data-compact="true"] { border-radius: 18px; }
 .halo-card[data-dragging="true"] { cursor: grabbing; box-shadow: 0 36px 90px -30px rgba(0, 0, 0, 0.8), 0 0 0 1px color-mix(in oklab, var(--halo-tint) 18%, transparent); }
 .halo-card[data-anim="true"] { transition: width 200ms cubic-bezier(0.2, 0.8, 0.2, 1), height 200ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease; }
 
@@ -1578,7 +2323,7 @@ var CSS = String.raw`
   touch-action: none;
   user-select: none;
 }
-.halo-card[data-compact="true"] .halo-head { height: 100%; min-height: 100%; padding: 0 12px 0 14px; }
+.halo-card[data-compact="true"] .halo-head { height: 100%; min-height: 100%; padding: 0 8px 0 11px; gap: 8px; }
 
 .halo-orb {
   position: relative;
@@ -1589,9 +2334,12 @@ var CSS = String.raw`
   flex: none;
   border-radius: 50%;
 }
-.halo-card[data-compact="true"] .halo-orb { width: 34px; height: 34px; }
-.halo-card[data-compact="true"] .halo-name { font-size: 13.5px; }
-.halo-card[data-compact="true"] .halo-status { font-size: 11.75px; color: var(--halo-ink-2); }
+.halo-card[data-compact="true"] .halo-orb { width: 30px; height: 30px; }
+.halo-card[data-compact="true"] .halo-id { flex-direction: row; align-items: baseline; gap: 7px; }
+.halo-card[data-compact="true"] .halo-name { font-size: 12.5px; }
+.halo-card[data-compact="true"] .halo-status { flex: 0 1 auto; min-width: 0; }
+.halo-card[data-compact="true"] .halo-status { font-size: 11.25px; color: var(--halo-ink-2); }
+.halo-card[data-compact="true"] .halo-status-text { color: var(--halo-ink-2); }
 .halo-orb > .portal-agent-orb,
 .halo-orb > .halo-orb-fallback {
   width: 100%;
@@ -1653,20 +2401,21 @@ var CSS = String.raw`
 
 .halo-dragpill {
   position: absolute;
-  top: 5px;
+  top: 4px;
   left: 50%;
-  width: 34px;
-  height: 4px;
-  margin-left: -17px;
+  width: 30px;
+  height: 6px;
+  margin-left: -15px;
   border-radius: 3px;
-  background: color-mix(in oklab, var(--halo-ink) 24%, transparent);
-  opacity: 0.6;
+  background-image: radial-gradient(circle, color-mix(in oklab, var(--halo-ink) 48%, transparent) 1.1px, transparent 1.4px);
+  background-size: 6px 6px;
+  opacity: 0.7;
   transition: opacity 160ms ease;
   pointer-events: none;
   z-index: 3;
 }
-.halo-card:hover .halo-dragpill { opacity: 0.85; }
-.halo-card[data-compact="true"] .halo-dragpill { opacity: 0; }
+.halo-card:hover .halo-dragpill { opacity: 1; }
+.halo-card[data-compact="true"] .halo-dragpill { display: none; }
 
 /* the comet that only exists while a turn is live */
 .halo-sweep {
@@ -1962,8 +2711,258 @@ var CSS = String.raw`
   transition: opacity 120ms ease, border-color 120ms ease;
 }
 .halo-grip[data-edge="se"]::after { right: 5px; bottom: 5px; width: 9px; height: 9px; }
+.halo-grip[data-edge="se"]:hover { background: radial-gradient(closest-side, color-mix(in oklab, var(--halo-ink) 10%, transparent), transparent 72%); border-radius: 50%; }
 .halo-grip[data-edge="se"]::before { right: 11px; bottom: 11px; width: 5px; height: 5px; opacity: 0.45; }
 .halo-card:hover .halo-grip[data-edge="se"]::after { opacity: 1; border-color: var(--halo-ink-2); }
+
+
+/* ── tab strip ──────────────────────────────────────────────────────────── */
+.halo-tabs {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--halo-line);
+}
+.halo-card[data-compact="true"] .halo-tabs { display: none; }
+.halo-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--halo-ink-2);
+  font: inherit;
+  font-size: 10.75px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.halo-tab:hover { color: var(--halo-ink-2); background: color-mix(in oklab, var(--halo-ink) 4%, transparent); }
+.halo-tab[data-on="true"] {
+  color: var(--halo-ink);
+  font-weight: 600;
+  background: color-mix(in oklab, var(--halo-tint) 10%, transparent);
+  border-color: color-mix(in oklab, var(--halo-tint) 24%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--halo-ink) 6%, transparent), inset 0 -1px 0 color-mix(in oklab, var(--halo-tint) 55%, transparent);
+}
+.halo-tab[data-on="true"] svg { color: var(--halo-tint); }
+.halo-tab svg { flex: none; opacity: 0.9; }
+.halo-tab-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; margin-left: 1px; }
+.halo-tab-dot[data-tone="live"] { background: var(--ui-green, #6bd586); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-green, #6bd586) 16%, transparent); animation: halo-pulse 2.2s ease-in-out infinite; }
+.halo-tab-dot[data-tone="wake"] { background: var(--ui-warn, #f9b13f); animation: halo-pulse 1.3s ease-in-out infinite; }
+.halo-tab-dot[data-tone="unread"] { background: var(--halo-tint); box-shadow: 0 0 0 3px color-mix(in oklab, var(--halo-tint) 14%, transparent); }
+.halo-tabs-spacer { flex: 1; }
+.halo-card[data-narrow="true"] .halo-tab { gap: 5px; padding: 0 6px; }
+
+/* ── bot screen ─────────────────────────────────────────────────────────── */
+.halo-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 8px; }
+.halo-screen-bar { flex: none; height: 20px; display: flex; align-items: center; gap: 8px; padding: 0 2px; min-width: 0; }
+.halo-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 6px 0 5px;
+  border: 1px solid var(--halo-line);
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--halo-ink) 4%, transparent);
+  color: var(--halo-ink-3);
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+.halo-live i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
+.halo-live[data-phase="live"] { color: var(--ui-green, #6bd586); border-color: color-mix(in oklab, var(--ui-green, #6bd586) 30%, transparent); background: color-mix(in oklab, var(--ui-green, #6bd586) 10%, transparent); }
+.halo-live[data-phase="live"] i { animation: halo-pulse 2.2s ease-in-out infinite; }
+.halo-live[data-phase="waking"] { color: var(--ui-warn, #f9b13f); border-color: color-mix(in oklab, var(--ui-warn, #f9b13f) 30%, transparent); background: color-mix(in oklab, var(--ui-warn, #f9b13f) 9%, transparent); }
+.halo-live[data-phase="paused"] { color: var(--halo-ink-2); }
+.halo-live[data-phase="error"],
+.halo-live[data-phase="unavailable"] { color: var(--ui-red, #f17471); border-color: color-mix(in oklab, var(--ui-red, #f17471) 30%, transparent); background: color-mix(in oklab, var(--ui-red, #f17471) 9%, transparent); }
+.halo-screen-name { font-size: 11px; color: var(--halo-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.halo-screen-age { flex: none; font-family: var(--dt-font-mono, monospace); font-size: 9.5px; color: var(--halo-ink-2); font-variant-numeric: tabular-nums; }
+.halo-screen-spacer { flex: 1; }
+.halo-screen-geo { flex: none; font-family: var(--dt-font-mono, monospace); font-size: 9px; color: var(--halo-ink-3); font-variant-numeric: tabular-nums; }
+.halo-zoomset { flex: none; display: inline-flex; align-items: center; padding: 1px; border: 1px solid var(--halo-line); border-radius: 6px; background: color-mix(in oklab, var(--halo-ink) 4%, transparent); }
+.halo-zoomset button { height: 18px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--halo-ink-2); font: inherit; font-family: var(--dt-font-mono, monospace); font-size: 9px; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
+.halo-zoomset button[data-on="true"] { background: color-mix(in oklab, var(--halo-tint) 26%, transparent); color: var(--halo-ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--halo-tint) 38%, transparent); }
+.halo-zoomset button:hover { color: var(--halo-ink-2); }
+.halo-screen-max { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: var(--halo-ink-4); cursor: pointer; }
+.halo-screen-max:hover { color: var(--halo-ink-2); background: color-mix(in oklab, var(--halo-ink) 7%, transparent); }
+
+.halo-screen-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #060607;
+  border: 1px solid color-mix(in oklab, var(--halo-ink) 14%, transparent);
+  box-shadow: 0 18px 40px -26px rgba(0, 0, 0, 0.92), inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.halo-screen-img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; animation: halo-screen-in 260ms ease-out; }
+.halo-screen-stage[data-phase="waking"] .halo-screen-img,
+.halo-screen-stage[data-phase="paused"] .halo-screen-img { opacity: 0.34; }
+.halo-screen-shade { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 74px rgba(0, 0, 0, 0.55); }
+.halo-screen-veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 20px;
+  text-align: center;
+  background: radial-gradient(82% 82% at 50% 44%, rgba(8, 8, 10, 0.52), rgba(8, 8, 10, 0.9));
+}
+.halo-screen-veil b { font-size: 12px; font-weight: 600; letter-spacing: -0.005em; color: #f2f2f4; }
+.halo-screen-veil p { margin: 0; max-width: 36ch; font-size: 10.5px; line-height: 1.5; color: rgba(240, 240, 244, 0.56); }
+.halo-screen-retry { margin-top: 5px; height: 24px; padding: 0 9px; border: 1px solid color-mix(in oklab, var(--halo-tint) 38%, transparent); border-radius: 6px; background: color-mix(in oklab, var(--halo-tint) 14%, transparent); color: #f2f2f4; font: inherit; font-size: 10px; cursor: pointer; }
+.halo-screen-retry:hover { background: color-mix(in oklab, var(--halo-tint) 22%, transparent); }
+.halo-screen-spinner { width: 18px; height: 18px; margin-bottom: 2px; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--halo-tint) 24%, transparent); border-top-color: var(--halo-tint); animation: halo-spin 0.95s linear infinite; }
+.halo-screen-stage[data-zoom="true"] { overflow: auto; cursor: zoom-out; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+.halo-screen-stage[data-zoom="true"]::-webkit-scrollbar { width: 10px; height: 10px; }
+.halo-screen-stage[data-zoom="true"]::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.halo-screen-stage[data-zoom="true"]::-webkit-scrollbar-corner { background: transparent; }
+.halo-screen-stage[data-zoom="true"] .halo-screen-img { position: static; width: auto; height: auto; max-width: none; max-height: none; object-fit: none; }
+.halo-screen-stage[data-zoom="true"] .halo-screen-shade,
+.halo-screen-stage[data-zoom="true"] .halo-screen-hud { display: none; }
+.halo-screen-stage[data-zoom="true"] .halo-screen-veil { display: none; }
+.halo-screen-hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 10px 7px;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.66));
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 9px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.62);
+  pointer-events: none;
+}
+.halo-screen-tool { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.halo-screen-fps { flex: none; color: rgba(255, 255, 255, 0.66); }
+
+.halo-screen-foot { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 1px; padding: 7px 16px 0 2px; border-top: 1px solid var(--halo-line); min-width: 0; }
+.halo-switch { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 9.75px; color: var(--halo-ink-2); cursor: pointer; }
+.halo-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.halo-switch i { position: relative; flex: none; width: 22px; height: 13px; border-radius: 99px; border: 1px solid color-mix(in oklab, var(--halo-ink) 13%, transparent); background: color-mix(in oklab, var(--halo-ink) 14%, transparent); transition: background-color 140ms ease, border-color 140ms ease; }
+.halo-switch i::after { content: ""; position: absolute; top: 1.5px; left: 1.5px; width: 8px; height: 8px; border-radius: 50%; background: var(--halo-ink-3); transition: transform 140ms ease, background-color 140ms ease; }
+.halo-switch input:checked + i { background: color-mix(in oklab, var(--ui-green, #6bd586) 26%, transparent); border-color: color-mix(in oklab, var(--ui-green, #6bd586) 34%, transparent); }
+.halo-switch input:checked + i::after { transform: translateX(9px); background: var(--ui-green, #6bd586); }
+.halo-switch span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.halo-screen-note { flex: none; margin-left: auto; font-family: var(--dt-font-mono, monospace); font-size: 9.5px; color: var(--halo-ink-2); }
+.halo-card[data-narrow="true"] .halo-screen-note { display: none; }
+
+/* ── terminal output ────────────────────────────────────────────────────── */
+.halo-console { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px; padding: 9px 10px 8px; }
+.halo-console-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 2px; min-width: 0; }
+.halo-console-title { display: inline-flex; align-items: center; gap: 6px; font-size: 10.75px; font-weight: 550; color: var(--halo-ink-2); white-space: nowrap; }
+.halo-console-title svg { color: var(--halo-tint); opacity: 0.9; }
+.halo-console-state { display: inline-flex; align-items: center; gap: 5px; font-family: var(--dt-font-mono, monospace); font-size: 8.75px; color: var(--halo-ink-4); white-space: nowrap; }
+.halo-console-state i { width: 4px; height: 4px; border-radius: 50%; background: var(--halo-ink-4); }
+.halo-console-state[data-live="true"] { color: var(--halo-ink-3); }
+.halo-console-state[data-live="true"] i { background: var(--ui-green, #6bd586); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-green, #6bd586) 13%, transparent); animation: halo-pulse 1.9s ease-in-out infinite; }
+.halo-console-spacer { flex: 1; }
+.halo-console-btn { flex: none; height: 20px; padding: 0 6px; border: 1px solid var(--halo-line); border-radius: 5px; background: color-mix(in oklab, var(--halo-ink) 2%, transparent); color: var(--halo-ink-2); font: inherit; font-size: 9px; cursor: pointer; }
+.halo-console-btn:hover { color: var(--halo-ink); background: color-mix(in oklab, var(--halo-ink) 6%, transparent); border-color: var(--halo-line-strong); }
+.halo-console-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--halo-line);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--ui-base, #111) 62%, transparent);
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 10.25px;
+  line-height: 1.55;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--halo-ink) 16%, transparent) transparent;
+  overscroll-behavior: contain;
+}
+.halo-console-scroll::-webkit-scrollbar { width: 8px; }
+.halo-console-scroll::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--halo-ink) 14%, transparent); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.halo-console-block { margin: 0 0 9px; }
+.halo-console-proc { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--halo-tint); opacity: 0.85; }
+.halo-console-proc i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; flex: none; }
+.halo-console-line { margin: 0; font: inherit; color: var(--halo-ink-2); white-space: pre-wrap; word-break: break-word; }
+.halo-console-line[data-tone="ok"] { color: var(--ui-green, #6bd586); }
+.halo-console-line[data-tone="bad"] { color: var(--ui-red, #f17471); }
+.halo-console-line[data-tone="cmd"] { color: var(--halo-ink); }
+.halo-console-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 10px 20px; text-align: center; }
+.halo-console-empty-icon { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 3px; border: 1px solid var(--halo-line); border-radius: 9px; background: color-mix(in oklab, var(--halo-ink) 4%, transparent); color: var(--halo-ink-3); }
+.halo-console-empty b { font-size: 11.5px; font-weight: 600; color: var(--halo-ink); }
+.halo-console-empty p { margin: 0; max-width: 38ch; font-family: var(--dt-font-sans, system-ui, sans-serif); font-size: 10px; line-height: 1.5; color: var(--halo-ink-4); }
+.halo-console-caret { display: flex; align-items: center; height: 10px; }
+.halo-console-caret i { width: 6px; height: 10px; background: var(--halo-tint); opacity: 0.72; animation: halo-caret 1.1s steps(2, end) infinite; }
+.halo-console-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 16px 0 2px; border-top: 1px solid var(--halo-line); font-family: var(--dt-font-mono, monospace); font-size: 9.5px; color: var(--halo-ink-2); }
+.halo-console-jump { position: absolute; right: 18px; bottom: 27px; height: 20px; padding: 0 8px; border: 1px solid var(--halo-line); border-radius: 99px; background: var(--halo-surface); color: var(--halo-ink-2); font: inherit; font-size: 9px; cursor: pointer; box-shadow: 0 6px 18px -8px #000; }
+.halo-console-jump:hover { color: var(--halo-ink); border-color: var(--halo-line-strong); }
+
+/* ── web preview ────────────────────────────────────────────────────────── */
+.halo-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 8px; }
+.halo-preview-bar { flex: none; display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 5px 0 9px; border: 1px solid var(--halo-line); border-radius: 8px; background: var(--halo-well); }
+.halo-preview-globe { flex: none; color: var(--halo-ink-4); }
+.halo-preview-input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--halo-ink); font: inherit; font-size: 10.75px; outline: none; }
+.halo-preview-input::placeholder { color: var(--halo-ink-3); }
+.halo-preview-open { flex: none; height: 22px; padding: 0 8px; border: 1px solid color-mix(in oklab, var(--halo-tint) 30%, transparent); border-radius: 6px; background: color-mix(in oklab, var(--halo-tint) 10%, transparent); color: var(--halo-ink); font: inherit; font-size: 9.75px; cursor: pointer; }
+.halo-preview-open:hover { background: color-mix(in oklab, var(--halo-tint) 16%, transparent); }
+.halo-preview-open:disabled { opacity: 0.4; cursor: default; }
+.halo-preview-btn { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--halo-ink-4); cursor: pointer; }
+.halo-preview-btn:hover { color: var(--halo-ink-2); background: color-mix(in oklab, var(--halo-ink) 6%, transparent); }
+.halo-preview-btn:disabled { opacity: 0.35; cursor: default; }
+.halo-preview-stage { position: relative; flex: 1; min-height: 0; border: 1px solid var(--halo-line); border-radius: 10px; overflow: hidden; background: #0a0a0b; }
+.halo-preview-stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; height: 16px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.4)); pointer-events: none; }
+.halo-preview-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.halo-preview-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 22px; text-align: center; background: radial-gradient(80% 70% at 50% 28%, color-mix(in oklab, var(--halo-tint) 7%, transparent), transparent 66%); }
+.halo-preview-empty-icon { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 4px; border: 1px solid color-mix(in oklab, var(--halo-tint) 22%, transparent); border-radius: 11px; background: color-mix(in oklab, var(--halo-tint) 8%, transparent); color: var(--halo-tint); }
+.halo-preview-empty b { font-size: 12px; font-weight: 600; color: var(--halo-ink); }
+.halo-preview-empty p { margin: 0; max-width: 40ch; font-size: 10.5px; line-height: 1.55; color: var(--halo-ink-3); }
+.halo-preview-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 7px; }
+.halo-preview-chips button { height: 22px; padding: 0 7px; border: 1px solid var(--halo-line); border-radius: 5px; background: color-mix(in oklab, var(--halo-ink) 3%, transparent); color: var(--halo-ink-3); font: inherit; font-size: 9.25px; cursor: pointer; }
+.halo-preview-chips button:hover { border-color: color-mix(in oklab, var(--halo-tint) 40%, transparent); color: var(--halo-ink); }
+.halo-preview-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 2px; font-family: var(--dt-font-mono, monospace); font-size: 9.5px; color: var(--halo-ink-2); }
+.halo-preview-foot .halo-preview-spacer { flex: 1; }
+.halo-preview-foot button { border: 0; padding: 0; background: transparent; color: var(--halo-ink-2); font: inherit; font-family: inherit; font-size: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.halo-preview-foot button:hover { color: var(--halo-ink); }
+.halo-preview-foot span:first-child { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.halo-preview-foot span:last-child { flex: none; }
+
+/* the screen arriving is the one moment the card is allowed to glow */
+.halo-pop-ring {
+  position: absolute;
+  inset: -1px;
+  z-index: 6;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--halo-tint) 55%, transparent), 0 0 46px color-mix(in oklab, var(--halo-tint) 30%, transparent);
+  animation: halo-pop 1.1s ease-out forwards;
+}
+.halo-dot[data-tone="live"] { background: var(--ui-green, #6bd586); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-green, #6bd586) 15%, transparent); }
+
+.halo-body[data-tab="screen"] > .halo-screen,
+.halo-body[data-tab="console"] > .halo-console,
+.halo-body[data-tab="preview"] > .halo-preview { animation: halo-tab-in 180ms ease-out both; }
+
+@keyframes halo-pop { 0% { opacity: 0; transform: scale(0.99); } 18% { opacity: 0.95; } 100% { opacity: 0; transform: scale(1.012); } }
+@keyframes halo-screen-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes halo-tab-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 
 /* ── motion ─────────────────────────────────────────────────────────────── */
 @keyframes halo-in { from { opacity: 0; transform: translateY(9px) scale(0.985); } to { opacity: 1; transform: none; } }
@@ -1978,10 +2977,10 @@ var CSS = String.raw`
 @keyframes halo-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .halo-card, .halo-msg { animation: none !important; }
+  .halo-card, .halo-msg, .halo-pop-ring, .halo-body[data-tab] > * { animation: none !important; }
   .halo-card[data-anim="true"] { transition: none !important; }
   .halo-orb::after, .halo-dot, .halo-sweep::after, .halo-spin, .halo-thinking .halo-dots i,
-  .halo-caret, .halo-wave i, .halo-skeleton i, .halo-empty-orb::after { animation: none !important; }
+  .halo-caret, .halo-wave i, .halo-skeleton i, .halo-empty-orb::after, .halo-screen-img, .halo-screen-spinner, .halo-tab-dot { animation: none !important; }
 }
 `;
 function installStyles(doc = typeof document === "undefined" ? null : document) {
@@ -1997,9 +2996,9 @@ function installStyles(doc = typeof document === "undefined" ? null : document) 
 
 // src/index.jsx
 var ID = "halo";
-var BUILD = "v1.1.0";
-var PANES_AREA2 = SDK3.PANES_AREA || "panes";
-var PALETTE_AREA2 = SDK3.PALETTE_AREA || "palette";
+var BUILD = "v2.0.0";
+var PANES_AREA2 = SDK5.PANES_AREA || "panes";
+var PALETTE_AREA2 = SDK5.PALETTE_AREA || "palette";
 var ctx2 = null;
 var paneDisposer = null;
 var visible = false;
@@ -2048,7 +3047,7 @@ function toggle() {
 var plugin = {
   id: ID,
   name: "Halo",
-  description: "A floating bot window \u2014 drag it, resize it, and keep the conversation with you while you work.",
+  description: "A floating bot station \u2014 chat, the bot\u2019s screen, terminal output and any web surface, dragged and resized over your work.",
   defaultEnabled: true,
   register(context) {
     ctx2 = context;
@@ -2066,8 +3065,8 @@ var plugin = {
         area: PALETTE_AREA2,
         data: {
           id: `${ID}.toggle`,
-          label: "Halo \u2014 floating bot window",
-          keywords: ["bot", "float", "floating", "window", "chat", "assistant", "halo"],
+          label: "Halo \u2014 floating bot station",
+          keywords: ["bot", "float", "floating", "window", "chat", "assistant", "halo", "screen", "desktop", "terminal", "console"],
           detail: () => `${BUILD} \xB7 ${visible ? "open" : "hidden"}`,
           detailVariant: "state",
           keepOpen: true,
@@ -2080,14 +3079,21 @@ var plugin = {
     if (!loadHidden()) {
       show();
     }
+    let stopAuto = () => {
+    };
     try {
-      if (!context.storage.get("announced-v1", false) && typeof SDK3.host.notify === "function") {
-        SDK3.host.notify({
+      stopAuto = bindAutoScreen(context, { show });
+    } catch (error) {
+      console.error("[halo] auto-screen binding failed", error);
+    }
+    try {
+      if (!context.storage.get("announced-v2", false) && typeof SDK5.host.notify === "function") {
+        SDK5.host.notify({
           title: "Halo is on",
-          message: "Drag the window by its header. Resize from the bottom-right corner.",
+          message: "It pops out the bot\u2019s screen when a bot starts using its desktop. Drag the header; resize from any edge.",
           kind: "info"
         });
-        context.storage.set("announced-v1", true);
+        context.storage.set("announced-v2", true);
       }
     } catch {
     }
@@ -2096,6 +3102,7 @@ var plugin = {
     } catch {
     }
     context.onDispose?.(() => {
+      stopAuto();
       try {
         paneDisposer?.();
       } catch {

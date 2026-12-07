@@ -1,4 +1,9 @@
-/** Record a short interaction film of the real component (harness data). */
+/**
+ * The screen-pop film: chat → a bot touches its desktop → the station grows
+ * into the live screen → zoom, console, preview → back to chat → pill → focus.
+ * Runs the real component against the fake gateway; the screen frames are real
+ * captures of this machine's bot desktop.
+ */
 
 import { chromium } from '/home/decrux/Code/rf-studio/node_modules/playwright-core/index.mjs'
 import { mkdir, rename } from 'node:fs/promises'
@@ -14,66 +19,94 @@ const base = process.argv[2] || 'http://127.0.0.1:4177'
 
 const browser = await chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] })
 const context = await browser.newContext({
-  viewport: { width: 1280, height: 800 },
-  recordVideo: { dir: out, size: { width: 1280, height: 800 } }
+  viewport: { width: 1440, height: 900 },
+  recordVideo: { dir: out, size: { width: 1440, height: 900 } }
 })
 const page = await context.newPage()
-
-await page.goto(`${base}/index.html?state=working&theme=dark&chrome=0`, { waitUntil: 'networkidle' })
-await page.waitForSelector('.halo-card')
-await page.waitForTimeout(900)
-
-const box = async () => page.evaluate(() => {
-  const r = document.querySelector('.halo-card').getBoundingClientRect()
-  return { x: r.x, y: r.y, w: r.width, h: r.height }
+const errors = []
+page.on('pageerror', error => errors.push(String(error)))
+page.on('console', message => {
+  if (message.type() === 'error' && !message.text().includes('favicon') && !message.text().includes('404')) {
+    errors.push(message.text())
+  }
 })
 
-const start = await box()
+await page.goto(`${base}/index.html?live=1&demo=1&preview=/launch-note.html&chrome=0&cursor=1`, {
+  waitUntil: 'networkidle'
+})
+await page.waitForSelector('.halo-card', { timeout: 8000 })
+await page.waitForSelector('.halo-thread', { timeout: 8000 })
+await page.waitForTimeout(1500)
 
-// drag to the middle-left, slowly enough to read
-await page.mouse.move(start.x + 140, start.y + 26)
-await page.mouse.down()
-await page.mouse.move(start.x - 150, start.y + 10, { steps: 30 })
-await page.mouse.up()
-await page.waitForTimeout(700)
+const moveTo = async selector => {
+  const box = await page.locator(selector).first().boundingBox()
 
-// resize outward from the SE corner
-const afterDrag = await box()
-const grip = { x: afterDrag.x + afterDrag.w - 8, y: afterDrag.y + afterDrag.h - 8 }
-await page.mouse.move(grip.x, grip.y)
-await page.mouse.down()
-await page.mouse.move(grip.x + 120, grip.y + 80, { steps: 24 })
-await page.mouse.up()
-await page.waitForTimeout(700)
+  if (!box) {
+    return
+  }
 
-// collapse to the pill, then back
-await page.click('.halo-act[title="Collapse"]')
-await page.waitForTimeout(1100)
-await page.click('.halo-id')
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 })
+  await page.waitForTimeout(260)
+}
+
+const clickOn = async selector => {
+  await moveTo(selector)
+  await page.click(selector)
+}
+
+// 1 · the chat, as it always was
 await page.waitForTimeout(900)
 
-// focus mode
-await page.click('.halo-act[title="Focus size"]')
+// 2 · the bot touches its desktop; the station finds it on its own
+await page.evaluate(() => window.__demo.screen())
+await page.waitForSelector('.halo-screen-img', { timeout: 8000 })
+await page.waitForTimeout(2100)
+
+// 3 · 100% for detail, pan to the terminal, then back to fit
+await clickOn('.halo-zoomset button:nth-child(2)')
+await page.waitForTimeout(600)
+await page.evaluate(() => {
+  const stage = document.querySelector('.halo-screen-stage')
+
+  if (stage) {
+    stage.scrollLeft = stage.scrollWidth - stage.clientWidth
+    stage.scrollTop = 40
+  }
+})
+await page.waitForTimeout(1500)
+await clickOn('.halo-zoomset button:nth-child(1)')
+await page.waitForTimeout(700)
+
+// 4 · terminal output arrives while the screen is up; the Console tab gets a dot
+await page.evaluate(() => window.__demo.console())
+await page.waitForTimeout(1300)
+await clickOn('.halo-tab:nth-child(3)')
+await page.waitForTimeout(1900)
+
+// 5 · any web surface, in the same card
+await clickOn('.halo-tab:nth-child(4)')
+await page.waitForTimeout(2100)
+
+// 6 · back to the screen; the work is still live
+await clickOn('.halo-tab:nth-child(2)')
+await page.waitForTimeout(1900)
+
+// 7 · collapse to the working pill, then bring it back
+await clickOn('.halo-act[title="Collapse"]')
+await page.waitForTimeout(1800)
+await clickOn('.halo-id')
 await page.waitForTimeout(1200)
-await page.click('.halo-act[title="Exit focus size"]')
-await page.waitForTimeout(700)
 
-// send a message and watch the reply stream in
-await page.fill('.halo-input', 'Make the window feel even lighter.')
-await page.waitForTimeout(400)
-await page.click('.halo-send')
-await page.waitForTimeout(1700)
-
-// small scroll to show the transcript
-await page.mouse.move(400, 400)
-await page.mouse.wheel(0, -220)
-await page.waitForTimeout(900)
+// 8 · focus size, the "watch it properly" size, and hold on the live screen
+await clickOn('.halo-act[title="Focus size"]')
+await page.waitForTimeout(2400)
 
 const video = page.video()
 await context.close()
 await browser.close()
 
 const file = await video.path()
-const target = path.join(out, 'halo-demo.webm')
+const target = path.join(out, 'halo-screen-demo.webm')
 await rename(file, target)
 console.log(target)
+if (errors.length) console.log('errors:', errors.slice(0, 4))

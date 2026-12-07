@@ -1,29 +1,35 @@
-# Halo — the bot, floating
+# Halo — the bot's screen, floating
 
-Halo is a **floating bot window** for Hermes Desktop. Instead of the conversation living in a docked column that either steals width or disappears, the focused bot chat floats above the workspace: drag it, resize it from any edge, collapse it to a pill, or push it to focus size.
+Halo is a **floating bot station** for Hermes Desktop. The bot's conversation, its desktop, its terminal output and any web surface live in one window above the workspace — no docked column stealing width, no tab switch to see what the bot is doing.
 
 It is a plugin — no core patch, no app rebuild.
 
-![Halo, working](tests/harness/shots/working-dark.png)
+![Halo, watching a bot's screen](tests/harness/shots/screen-dark.png)
+
+## The moment it exists for
+
+A bot starts using a computer. A board dispatches a task. **The screen pops out by itself** — Halo switches to its Screen tab, grows into a landscape card and starts grabbing frames of the bot's desktop. Collapse it to a pill and the work keeps going; expand it, or hit focus, and the desktop fills the card.
+
+The pop-out is bound at **plugin level**, not inside the card, so it still fires when the window was hidden. Two triggers:
+
+- the focused chat starts a screen tool (`computer_use`, `screen`, `desktop`, `display…`);
+- any bot desktop in the **active profile** starts running (a board-dispatched agent with no focused chat is covered).
+
+A 15 s cooldown and the *Pop out when a bot uses its screen* switch keep it from hijacking.
 
 ## What it does
 
-- **Follows the focused chat.** The header shows the bot's own name (`bot_title` → `display_name` → profile), its avatar, the live model and context usage.
-- **Live transcript.** History is read once per session (`session.history`), then kept current from the gateway event stream: streamed text, tool calls, tool results, status lines, plan/todo snapshots.
-- **Real work, visible.** A running tool gets a spinner and the header a working line with elapsed time; the plan strip shows `3/5` and the current step; the top edge carries a slow sweep only while a turn is live.
-- **Real actions.** Send (through the app's own composer first, `prompt.submit` as the fallback), Stop (`session.interrupt`), and Open in workspace (`openSession`).
-- **Window behaviour.**
-  - drag by the header (double-click the header for focus size)
-  - resize from any of the eight edges, with a visible south-east grip
-  - collapse to an 84 px pill that keeps the live wave / stop / expand controls
-  - hide; bring it back from ⌘K → **Halo — floating bot window**
-  - geometry persists per user (plugin-scoped storage)
-- **Theme-native.** Every colour is a `--ui-*` / `--dt-*` token or a `color-mix()` of them. The bot's profile colour is the only data-driven tint (aura, orb ring, plan strip, running tool). No hardcoded palette; it follows the active skin, light or dark.
-- **CPU-friendly.** No `backdrop-filter`, no per-frame React state while dragging or resizing: the card is moved by transform and resized by direct style writes, then committed once on pointer-up.
+- **Screen — live, read-only.** `display.status` → `display.start` when needed → one `display.thumbnail` JPEG grab at a time (960 × 600, ~1 fps). It never touches the lease, so watching can't steal control. Fit or 100 % with scroll-to-pan; double-click toggles zoom.
+- **Console — the agent's terminal, streaming.** The same `agent.terminal.output` event the core terminal consumes, rendered read-only with process grouping, pass/fail colouring, copy and clear. The tab carries an unread dot when output arrives while you're elsewhere.
+- **Preview — any web surface.** Paste a URL (localhost, a dashboard, a doc, an artifact) and it opens inside the card: `<webview>` on native Desktop, a sandboxed `<iframe>` on the webapp, with an open-externally fallback for sites that refuse framing.
+- **Chat — the focused conversation.** History is read once (`session.history`), then kept live from the gateway stream: streamed text, tool calls, plan, usage. Send, Stop, open-in-workspace.
+- **Window behaviour.** Drag by the header, resize from all eight edges, collapse to a 380 × 66 pill (`Spark · Screen live`), hide from the header, bring it back from ⌘K. Focus is surface-aware: tall for chat, landscape for the screen and preview. Geometry persists.
+- **Smooth on CPU.** No `backdrop-filter`; drag and resize write transforms/dimensions directly and commit once on pointer-up. The screen stream is preloaded frame-by-frame so the last frame never blanks.
+- **Theme-native.** Every colour is a `--ui-*` / `--dt-*` token or a `color-mix()` of them, tinted only by the bot's profile colour. Light and dark both work.
 
 ## How it works
 
-The shell already has the one non-tiling placement role:
+A `placement: 'floating'` pane takes no width from any zone, sits above the layout at `z-45` and is never re-homed by pane adoption. Halo uses that pane as a **transparent full-viewport stage** and draws its own card inside, which is what makes real window behaviour possible (the core floating role only drags by its own header and cannot resize).
 
 ```js
 ctx.register({
@@ -32,13 +38,17 @@ ctx.register({
   data: { placement: 'floating', anchor: 'top-left', lifecycleKeepAlive: true },
   render: () => jsx(HaloWindow, {})
 })
+
+// the pop-out rule lives outside the card:
+bindAutoScreen(ctx, { show })
 ```
 
-A `floating` pane takes no width from any zone, has no tab, sits above the layout tree at `z-45`, and is never re-homed by pane adoption. Halo uses it as a **transparent full-viewport stage** (CSS pins the pane to `100vw × 100vh` under the titlebar band) and draws its own card inside — which is what makes real window behaviour possible: the core floating role only drags by its header and has a fixed registered size, while Halo owns drag, eight-way resize, compact and focus geometry.
-
 ```
-src/index.jsx      registration: floating pane + palette row + one-time receipt
-src/HaloWindow.jsx the card, gestures, geometry, composer and transcript UI
+src/index.jsx      registration: floating pane + palette row + receipt + auto-pop binding
+src/auto.js        screen-tool / display-status → signal + show (survives a hidden window)
+src/signal.js      the cross-module "pop now" atom
+src/HaloWindow.jsx the card, tabs, gestures, geometry, chat, screen, console, preview
+src/surfaces.js    display.status/start/thumbnail + agent.terminal.output hooks
 src/session.js     focused-chat atoms → transcript + live gateway events → RPC actions
 src/styles.js      the whole visual system, token-driven
 src/icons.jsx      16 px line icons, no icon-font dependency
@@ -53,11 +63,13 @@ host.state.focusedSessionId / StoredId / Owner / Profile / Usage / busy / model
         ├─ session.history ──────────────► seed transcript (cap 90 messages)
         ├─ ctx.onEvent(message.*, tool.*, status.update, todo.updated, session.*)
         │                                  live transcript + activity + plan
-        └─ host.composer.submit(id, text)  ← the app's own submit path
+        ├─ ctx.onEvent(tool.start, display.status) ──► pop-out signal
+        ├─ display.status / start / thumbnail ────────► Screen tab (active only)
+        ├─ agent.terminal.output ─────────────────────► Console tab
+        ├─ host.composer.submit(id, text)  ← the app's own submit path
            prompt.submit (fallback)        ← session-scoped HUD turn
+        └─ ctx.storage                     ← geometry, tab target, auto-pop switch
 ```
-
-The panel is a **view** of whichever chat has focus. It does not mint sessions, does not write to the docked chat's state directly, and fails closed when no composer or runtime is reachable (with a visible error, never a silent no-op).
 
 ## Install
 
@@ -68,46 +80,51 @@ Already deployed as a standalone desktop plugin:
 ~/.hermes/desktop-plugins/halo/plugin.js          # native Desktop root
 ```
 
-The webapp loader polls the plugin root while the tab is visible. If the window does not appear, or you edited the file, run **⌘K → Reload desktop plugins** (or hard-reload the app). The first load shows a one-time toast: *Halo is on — drag the window by its header, resize from the bottom-right corner.*
+The webapp loader polls the plugin root while the tab is visible. If the window does not appear, or you edited the file, run **⌘K → Reload desktop plugins** (or hard-reload the app). The first load shows a one-time toast: *Halo is on — it pops out the bot's screen when a bot starts using its desktop.*
 
-The palette row **Halo — floating bot window** toggles it at any time; its detail shows the loaded build (`v1.1.0 · open`), so a stale module is visible rather than guessed.
+The palette row **Halo — floating bot station** toggles it at any time; its detail shows the loaded build (`v2.0.0 · open`), so a stale module is visible rather than guessed.
 
 ## Develop
 
 ```bash
-# build the deployable single-file plugin
-node build.mjs
+node build.mjs                          # dist/plugin.js
 
-# registration gate: real bundle, stub host, asserts pane + palette + toast + hide/show
-node tests/registration.mjs
+# gates
+node tests/registration.mjs             # registration + the auto-pop rule (hidden window, non-screen tool, other session)
+node tests/harness/live.mjs             # real hooks against a fake gateway (chat)
+node tests/harness/interact.mjs         # drag / resize / pill / focus / send
+node tests/harness/surfaces.mjs         # screen pop, console, preview, focus, pill (real UI)
+node tests/harness/shoot.mjs            # stills + numeric layout metrics for every surface
 
-# offline preview: real component, fake app, real gestures
+# preview + film
 node tests/harness/build.mjs
 node tests/harness/serve.mjs 4177       # http://127.0.0.1:4177/index.html?chrome=1
-node tests/harness/shoot.mjs            # matrix screenshots + layout metrics
-node tests/harness/interact.mjs         # drag / resize / collapse / focus / send gates
-node tests/harness/live.mjs             # real hook + event stream against a fake gateway
-node tests/harness/film.mjs             # interaction clip
+XDG_CACHE_HOME=~/.cache node tests/harness/film.mjs   # the screen-pop film
 node tests/harness/preview-build.mjs    # self-contained dist/halo-preview.html
 ```
 
-The harness bundles the **actual** `src/HaloWindow.jsx` with a stub `@hermes/plugin-sdk` and the app's own React; it is not a replica. Screenshots land in `tests/harness/shots/`, the clip in `tests/harness/video/`.
+The harness bundles the **actual** `src/HaloWindow.jsx` with a stub `@hermes/plugin-sdk` and the app's own React; it is not a replica. The screen frames in `tests/harness/screen/` are real captures of this machine's bot desktop (board + terminal), not stock art.
 
 ## Limits (honest)
 
-- **Approvals and clarifications still belong to the docked chat.** The gateway routes those as server→client requests, not transcript events; Halo surfaces the status line but cannot answer them.
-- **Attachments** are a docked-composer affordance; the floating input is text-only.
-- **The docked chat stays.** Halo is additive — it does not remove core UI. Use the header's open-in-workspace action to get the full surface.
+- **A plugin cannot reparent another plugin's pane.** Screen, Console and Preview are surfaces Halo owns and can draw anywhere; the core **Board, Terminal and Files panes** are React components owned by their plugins. Halo can show the bot's screen *of* the board and can open any **URL** surface, but it cannot embed the Board pane or the interactive terminal itself. That needs a small core hook (`host.mountPane` / a floating-zone API) — a worthwhile next step.
+- **The Screen is read-only.** `display.thumbnail` never takes the lease; if a human holds control the preview pauses and says so. Full interaction stays in the Screen pane.
+- **1 fps** is deliberate: one JPEG grab at a time, ~900 ms, preloaded, so the card stays cheap and the frame never blanks.
+- **Approvals, clarifications and attachments** still belong to the docked chat; Halo surfaces status but cannot answer them.
+- **The docked chat stays.** Halo is additive — it does not remove core UI.
 - **History for a chat whose profile is not the active gateway** needs that profile's route; the hook uses `host.requestProfile` when the owner is explicit and otherwise falls back to the active gateway.
-- The window follows **focus**, not a pinned bot; switch chats and it follows.
+- **Some sites refuse framing**; the Preview footer opens them in a window instead.
 
 ## Proof
 
-| | |
+| screen | console |
 |---|---|
-| ![working](tests/harness/shots/working-dark.png) | ![light](tests/harness/shots/idle-light.png) |
-| ![empty](tests/harness/shots/empty-dark.png) | ![focus](tests/harness/shots/focus-dark.png) |
+| ![screen](tests/harness/shots/screen-dark.png) | ![console](tests/harness/shots/console-dark.png) |
 
-Interaction film: [`tests/harness/video/halo-demo.mp4`](tests/harness/video/halo-demo.mp4)
+| preview | focus | pill |
+|---|---|---|
+| ![preview](tests/harness/shots/preview-dark.png) | ![focus](tests/harness/shots/screen-focus-dark.png) | ![pill](tests/harness/shots/screen-compact-dark.png) |
+
+Film: [`tests/harness/video/halo-screen-demo.mp4`](tests/harness/video/halo-screen-demo.mp4)
 
 Built with the Hermes plugin API: `ctx.register` panes/palette, `host.state`, `host.request` / `requestProfile`, `host.composer`, `ctx.onEvent`, `ctx.storage`.

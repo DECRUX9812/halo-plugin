@@ -34,6 +34,10 @@ export function setPluginContext(ctx) {
   pluginCtx = ctx
 }
 
+export function getPluginContext() {
+  return pluginCtx
+}
+
 let seq = 0
 
 const nextKey = prefix => `${prefix}${++seq}`
@@ -417,7 +421,7 @@ function errorText(error) {
 
 /** Connection-qualified RPC: the active gateway for this profile is the fast
  *  path; a focused chat owned by another profile goes through its own route. */
-function makeRpc(profile, connectionId) {
+export function makeRpc(profile, connectionId) {
   return (method, params = {}) => {
     const active = String(host.state.profile?.get?.() || '').trim()
 

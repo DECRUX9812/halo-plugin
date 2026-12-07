@@ -73,7 +73,7 @@ export const CSS = String.raw`
   animation: halo-in 240ms cubic-bezier(0.2, 0.85, 0.2, 1);
   transition: box-shadow 180ms ease, border-color 180ms ease;
 }
-.halo-card[data-compact="true"] { border-radius: 16px; }
+.halo-card[data-compact="true"] { border-radius: 18px; }
 .halo-card[data-dragging="true"] { cursor: grabbing; box-shadow: 0 36px 90px -30px rgba(0, 0, 0, 0.8), 0 0 0 1px color-mix(in oklab, var(--halo-tint) 18%, transparent); }
 .halo-card[data-anim="true"] { transition: width 200ms cubic-bezier(0.2, 0.8, 0.2, 1), height 200ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease; }
 
@@ -104,7 +104,7 @@ export const CSS = String.raw`
   touch-action: none;
   user-select: none;
 }
-.halo-card[data-compact="true"] .halo-head { height: 100%; min-height: 100%; padding: 0 12px 0 14px; }
+.halo-card[data-compact="true"] .halo-head { height: 100%; min-height: 100%; padding: 0 8px 0 11px; gap: 8px; }
 
 .halo-orb {
   position: relative;
@@ -115,9 +115,12 @@ export const CSS = String.raw`
   flex: none;
   border-radius: 50%;
 }
-.halo-card[data-compact="true"] .halo-orb { width: 34px; height: 34px; }
-.halo-card[data-compact="true"] .halo-name { font-size: 13.5px; }
-.halo-card[data-compact="true"] .halo-status { font-size: 11.75px; color: var(--halo-ink-2); }
+.halo-card[data-compact="true"] .halo-orb { width: 30px; height: 30px; }
+.halo-card[data-compact="true"] .halo-id { flex-direction: row; align-items: baseline; gap: 7px; }
+.halo-card[data-compact="true"] .halo-name { font-size: 12.5px; }
+.halo-card[data-compact="true"] .halo-status { flex: 0 1 auto; min-width: 0; }
+.halo-card[data-compact="true"] .halo-status { font-size: 11.25px; color: var(--halo-ink-2); }
+.halo-card[data-compact="true"] .halo-status-text { color: var(--halo-ink-2); }
 .halo-orb > .portal-agent-orb,
 .halo-orb > .halo-orb-fallback {
   width: 100%;
@@ -179,20 +182,21 @@ export const CSS = String.raw`
 
 .halo-dragpill {
   position: absolute;
-  top: 5px;
+  top: 4px;
   left: 50%;
-  width: 34px;
-  height: 4px;
-  margin-left: -17px;
+  width: 30px;
+  height: 6px;
+  margin-left: -15px;
   border-radius: 3px;
-  background: color-mix(in oklab, var(--halo-ink) 24%, transparent);
-  opacity: 0.6;
+  background-image: radial-gradient(circle, color-mix(in oklab, var(--halo-ink) 48%, transparent) 1.1px, transparent 1.4px);
+  background-size: 6px 6px;
+  opacity: 0.7;
   transition: opacity 160ms ease;
   pointer-events: none;
   z-index: 3;
 }
-.halo-card:hover .halo-dragpill { opacity: 0.85; }
-.halo-card[data-compact="true"] .halo-dragpill { opacity: 0; }
+.halo-card:hover .halo-dragpill { opacity: 1; }
+.halo-card[data-compact="true"] .halo-dragpill { display: none; }
 
 /* the comet that only exists while a turn is live */
 .halo-sweep {
@@ -488,8 +492,258 @@ export const CSS = String.raw`
   transition: opacity 120ms ease, border-color 120ms ease;
 }
 .halo-grip[data-edge="se"]::after { right: 5px; bottom: 5px; width: 9px; height: 9px; }
+.halo-grip[data-edge="se"]:hover { background: radial-gradient(closest-side, color-mix(in oklab, var(--halo-ink) 10%, transparent), transparent 72%); border-radius: 50%; }
 .halo-grip[data-edge="se"]::before { right: 11px; bottom: 11px; width: 5px; height: 5px; opacity: 0.45; }
 .halo-card:hover .halo-grip[data-edge="se"]::after { opacity: 1; border-color: var(--halo-ink-2); }
+
+
+/* ── tab strip ──────────────────────────────────────────────────────────── */
+.halo-tabs {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--halo-line);
+}
+.halo-card[data-compact="true"] .halo-tabs { display: none; }
+.halo-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--halo-ink-2);
+  font: inherit;
+  font-size: 10.75px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.halo-tab:hover { color: var(--halo-ink-2); background: color-mix(in oklab, var(--halo-ink) 4%, transparent); }
+.halo-tab[data-on="true"] {
+  color: var(--halo-ink);
+  font-weight: 600;
+  background: color-mix(in oklab, var(--halo-tint) 10%, transparent);
+  border-color: color-mix(in oklab, var(--halo-tint) 24%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--halo-ink) 6%, transparent), inset 0 -1px 0 color-mix(in oklab, var(--halo-tint) 55%, transparent);
+}
+.halo-tab[data-on="true"] svg { color: var(--halo-tint); }
+.halo-tab svg { flex: none; opacity: 0.9; }
+.halo-tab-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; margin-left: 1px; }
+.halo-tab-dot[data-tone="live"] { background: var(--ui-green, #6bd586); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-green, #6bd586) 16%, transparent); animation: halo-pulse 2.2s ease-in-out infinite; }
+.halo-tab-dot[data-tone="wake"] { background: var(--ui-warn, #f9b13f); animation: halo-pulse 1.3s ease-in-out infinite; }
+.halo-tab-dot[data-tone="unread"] { background: var(--halo-tint); box-shadow: 0 0 0 3px color-mix(in oklab, var(--halo-tint) 14%, transparent); }
+.halo-tabs-spacer { flex: 1; }
+.halo-card[data-narrow="true"] .halo-tab { gap: 5px; padding: 0 6px; }
+
+/* ── bot screen ─────────────────────────────────────────────────────────── */
+.halo-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 8px; }
+.halo-screen-bar { flex: none; height: 20px; display: flex; align-items: center; gap: 8px; padding: 0 2px; min-width: 0; }
+.halo-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 6px 0 5px;
+  border: 1px solid var(--halo-line);
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--halo-ink) 4%, transparent);
+  color: var(--halo-ink-3);
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+.halo-live i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
+.halo-live[data-phase="live"] { color: var(--ui-green, #6bd586); border-color: color-mix(in oklab, var(--ui-green, #6bd586) 30%, transparent); background: color-mix(in oklab, var(--ui-green, #6bd586) 10%, transparent); }
+.halo-live[data-phase="live"] i { animation: halo-pulse 2.2s ease-in-out infinite; }
+.halo-live[data-phase="waking"] { color: var(--ui-warn, #f9b13f); border-color: color-mix(in oklab, var(--ui-warn, #f9b13f) 30%, transparent); background: color-mix(in oklab, var(--ui-warn, #f9b13f) 9%, transparent); }
+.halo-live[data-phase="paused"] { color: var(--halo-ink-2); }
+.halo-live[data-phase="error"],
+.halo-live[data-phase="unavailable"] { color: var(--ui-red, #f17471); border-color: color-mix(in oklab, var(--ui-red, #f17471) 30%, transparent); background: color-mix(in oklab, var(--ui-red, #f17471) 9%, transparent); }
+.halo-screen-name { font-size: 11px; color: var(--halo-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.halo-screen-age { flex: none; font-family: var(--dt-font-mono, monospace); font-size: 9.5px; color: var(--halo-ink-2); font-variant-numeric: tabular-nums; }
+.halo-screen-spacer { flex: 1; }
+.halo-screen-geo { flex: none; font-family: var(--dt-font-mono, monospace); font-size: 9px; color: var(--halo-ink-3); font-variant-numeric: tabular-nums; }
+.halo-zoomset { flex: none; display: inline-flex; align-items: center; padding: 1px; border: 1px solid var(--halo-line); border-radius: 6px; background: color-mix(in oklab, var(--halo-ink) 4%, transparent); }
+.halo-zoomset button { height: 18px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--halo-ink-2); font: inherit; font-family: var(--dt-font-mono, monospace); font-size: 9px; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
+.halo-zoomset button[data-on="true"] { background: color-mix(in oklab, var(--halo-tint) 26%, transparent); color: var(--halo-ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--halo-tint) 38%, transparent); }
+.halo-zoomset button:hover { color: var(--halo-ink-2); }
+.halo-screen-max { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: var(--halo-ink-4); cursor: pointer; }
+.halo-screen-max:hover { color: var(--halo-ink-2); background: color-mix(in oklab, var(--halo-ink) 7%, transparent); }
+
+.halo-screen-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #060607;
+  border: 1px solid color-mix(in oklab, var(--halo-ink) 14%, transparent);
+  box-shadow: 0 18px 40px -26px rgba(0, 0, 0, 0.92), inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.halo-screen-img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; animation: halo-screen-in 260ms ease-out; }
+.halo-screen-stage[data-phase="waking"] .halo-screen-img,
+.halo-screen-stage[data-phase="paused"] .halo-screen-img { opacity: 0.34; }
+.halo-screen-shade { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 74px rgba(0, 0, 0, 0.55); }
+.halo-screen-veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 20px;
+  text-align: center;
+  background: radial-gradient(82% 82% at 50% 44%, rgba(8, 8, 10, 0.52), rgba(8, 8, 10, 0.9));
+}
+.halo-screen-veil b { font-size: 12px; font-weight: 600; letter-spacing: -0.005em; color: #f2f2f4; }
+.halo-screen-veil p { margin: 0; max-width: 36ch; font-size: 10.5px; line-height: 1.5; color: rgba(240, 240, 244, 0.56); }
+.halo-screen-retry { margin-top: 5px; height: 24px; padding: 0 9px; border: 1px solid color-mix(in oklab, var(--halo-tint) 38%, transparent); border-radius: 6px; background: color-mix(in oklab, var(--halo-tint) 14%, transparent); color: #f2f2f4; font: inherit; font-size: 10px; cursor: pointer; }
+.halo-screen-retry:hover { background: color-mix(in oklab, var(--halo-tint) 22%, transparent); }
+.halo-screen-spinner { width: 18px; height: 18px; margin-bottom: 2px; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--halo-tint) 24%, transparent); border-top-color: var(--halo-tint); animation: halo-spin 0.95s linear infinite; }
+.halo-screen-stage[data-zoom="true"] { overflow: auto; cursor: zoom-out; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+.halo-screen-stage[data-zoom="true"]::-webkit-scrollbar { width: 10px; height: 10px; }
+.halo-screen-stage[data-zoom="true"]::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.halo-screen-stage[data-zoom="true"]::-webkit-scrollbar-corner { background: transparent; }
+.halo-screen-stage[data-zoom="true"] .halo-screen-img { position: static; width: auto; height: auto; max-width: none; max-height: none; object-fit: none; }
+.halo-screen-stage[data-zoom="true"] .halo-screen-shade,
+.halo-screen-stage[data-zoom="true"] .halo-screen-hud { display: none; }
+.halo-screen-stage[data-zoom="true"] .halo-screen-veil { display: none; }
+.halo-screen-hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 10px 7px;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.66));
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 9px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.62);
+  pointer-events: none;
+}
+.halo-screen-tool { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.halo-screen-fps { flex: none; color: rgba(255, 255, 255, 0.66); }
+
+.halo-screen-foot { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 1px; padding: 7px 16px 0 2px; border-top: 1px solid var(--halo-line); min-width: 0; }
+.halo-switch { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 9.75px; color: var(--halo-ink-2); cursor: pointer; }
+.halo-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.halo-switch i { position: relative; flex: none; width: 22px; height: 13px; border-radius: 99px; border: 1px solid color-mix(in oklab, var(--halo-ink) 13%, transparent); background: color-mix(in oklab, var(--halo-ink) 14%, transparent); transition: background-color 140ms ease, border-color 140ms ease; }
+.halo-switch i::after { content: ""; position: absolute; top: 1.5px; left: 1.5px; width: 8px; height: 8px; border-radius: 50%; background: var(--halo-ink-3); transition: transform 140ms ease, background-color 140ms ease; }
+.halo-switch input:checked + i { background: color-mix(in oklab, var(--ui-green, #6bd586) 26%, transparent); border-color: color-mix(in oklab, var(--ui-green, #6bd586) 34%, transparent); }
+.halo-switch input:checked + i::after { transform: translateX(9px); background: var(--ui-green, #6bd586); }
+.halo-switch span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.halo-screen-note { flex: none; margin-left: auto; font-family: var(--dt-font-mono, monospace); font-size: 9.5px; color: var(--halo-ink-2); }
+.halo-card[data-narrow="true"] .halo-screen-note { display: none; }
+
+/* ── terminal output ────────────────────────────────────────────────────── */
+.halo-console { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px; padding: 9px 10px 8px; }
+.halo-console-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 2px; min-width: 0; }
+.halo-console-title { display: inline-flex; align-items: center; gap: 6px; font-size: 10.75px; font-weight: 550; color: var(--halo-ink-2); white-space: nowrap; }
+.halo-console-title svg { color: var(--halo-tint); opacity: 0.9; }
+.halo-console-state { display: inline-flex; align-items: center; gap: 5px; font-family: var(--dt-font-mono, monospace); font-size: 8.75px; color: var(--halo-ink-4); white-space: nowrap; }
+.halo-console-state i { width: 4px; height: 4px; border-radius: 50%; background: var(--halo-ink-4); }
+.halo-console-state[data-live="true"] { color: var(--halo-ink-3); }
+.halo-console-state[data-live="true"] i { background: var(--ui-green, #6bd586); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-green, #6bd586) 13%, transparent); animation: halo-pulse 1.9s ease-in-out infinite; }
+.halo-console-spacer { flex: 1; }
+.halo-console-btn { flex: none; height: 20px; padding: 0 6px; border: 1px solid var(--halo-line); border-radius: 5px; background: color-mix(in oklab, var(--halo-ink) 2%, transparent); color: var(--halo-ink-2); font: inherit; font-size: 9px; cursor: pointer; }
+.halo-console-btn:hover { color: var(--halo-ink); background: color-mix(in oklab, var(--halo-ink) 6%, transparent); border-color: var(--halo-line-strong); }
+.halo-console-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--halo-line);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--ui-base, #111) 62%, transparent);
+  font-family: var(--dt-font-mono, monospace);
+  font-size: 10.25px;
+  line-height: 1.55;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--halo-ink) 16%, transparent) transparent;
+  overscroll-behavior: contain;
+}
+.halo-console-scroll::-webkit-scrollbar { width: 8px; }
+.halo-console-scroll::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--halo-ink) 14%, transparent); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.halo-console-block { margin: 0 0 9px; }
+.halo-console-proc { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--halo-tint); opacity: 0.85; }
+.halo-console-proc i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; flex: none; }
+.halo-console-line { margin: 0; font: inherit; color: var(--halo-ink-2); white-space: pre-wrap; word-break: break-word; }
+.halo-console-line[data-tone="ok"] { color: var(--ui-green, #6bd586); }
+.halo-console-line[data-tone="bad"] { color: var(--ui-red, #f17471); }
+.halo-console-line[data-tone="cmd"] { color: var(--halo-ink); }
+.halo-console-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 10px 20px; text-align: center; }
+.halo-console-empty-icon { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 3px; border: 1px solid var(--halo-line); border-radius: 9px; background: color-mix(in oklab, var(--halo-ink) 4%, transparent); color: var(--halo-ink-3); }
+.halo-console-empty b { font-size: 11.5px; font-weight: 600; color: var(--halo-ink); }
+.halo-console-empty p { margin: 0; max-width: 38ch; font-family: var(--dt-font-sans, system-ui, sans-serif); font-size: 10px; line-height: 1.5; color: var(--halo-ink-4); }
+.halo-console-caret { display: flex; align-items: center; height: 10px; }
+.halo-console-caret i { width: 6px; height: 10px; background: var(--halo-tint); opacity: 0.72; animation: halo-caret 1.1s steps(2, end) infinite; }
+.halo-console-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 16px 0 2px; border-top: 1px solid var(--halo-line); font-family: var(--dt-font-mono, monospace); font-size: 9.5px; color: var(--halo-ink-2); }
+.halo-console-jump { position: absolute; right: 18px; bottom: 27px; height: 20px; padding: 0 8px; border: 1px solid var(--halo-line); border-radius: 99px; background: var(--halo-surface); color: var(--halo-ink-2); font: inherit; font-size: 9px; cursor: pointer; box-shadow: 0 6px 18px -8px #000; }
+.halo-console-jump:hover { color: var(--halo-ink); border-color: var(--halo-line-strong); }
+
+/* ── web preview ────────────────────────────────────────────────────────── */
+.halo-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 8px; }
+.halo-preview-bar { flex: none; display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 5px 0 9px; border: 1px solid var(--halo-line); border-radius: 8px; background: var(--halo-well); }
+.halo-preview-globe { flex: none; color: var(--halo-ink-4); }
+.halo-preview-input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--halo-ink); font: inherit; font-size: 10.75px; outline: none; }
+.halo-preview-input::placeholder { color: var(--halo-ink-3); }
+.halo-preview-open { flex: none; height: 22px; padding: 0 8px; border: 1px solid color-mix(in oklab, var(--halo-tint) 30%, transparent); border-radius: 6px; background: color-mix(in oklab, var(--halo-tint) 10%, transparent); color: var(--halo-ink); font: inherit; font-size: 9.75px; cursor: pointer; }
+.halo-preview-open:hover { background: color-mix(in oklab, var(--halo-tint) 16%, transparent); }
+.halo-preview-open:disabled { opacity: 0.4; cursor: default; }
+.halo-preview-btn { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--halo-ink-4); cursor: pointer; }
+.halo-preview-btn:hover { color: var(--halo-ink-2); background: color-mix(in oklab, var(--halo-ink) 6%, transparent); }
+.halo-preview-btn:disabled { opacity: 0.35; cursor: default; }
+.halo-preview-stage { position: relative; flex: 1; min-height: 0; border: 1px solid var(--halo-line); border-radius: 10px; overflow: hidden; background: #0a0a0b; }
+.halo-preview-stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; height: 16px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.4)); pointer-events: none; }
+.halo-preview-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.halo-preview-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 22px; text-align: center; background: radial-gradient(80% 70% at 50% 28%, color-mix(in oklab, var(--halo-tint) 7%, transparent), transparent 66%); }
+.halo-preview-empty-icon { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 4px; border: 1px solid color-mix(in oklab, var(--halo-tint) 22%, transparent); border-radius: 11px; background: color-mix(in oklab, var(--halo-tint) 8%, transparent); color: var(--halo-tint); }
+.halo-preview-empty b { font-size: 12px; font-weight: 600; color: var(--halo-ink); }
+.halo-preview-empty p { margin: 0; max-width: 40ch; font-size: 10.5px; line-height: 1.55; color: var(--halo-ink-3); }
+.halo-preview-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 7px; }
+.halo-preview-chips button { height: 22px; padding: 0 7px; border: 1px solid var(--halo-line); border-radius: 5px; background: color-mix(in oklab, var(--halo-ink) 3%, transparent); color: var(--halo-ink-3); font: inherit; font-size: 9.25px; cursor: pointer; }
+.halo-preview-chips button:hover { border-color: color-mix(in oklab, var(--halo-tint) 40%, transparent); color: var(--halo-ink); }
+.halo-preview-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 2px; font-family: var(--dt-font-mono, monospace); font-size: 9.5px; color: var(--halo-ink-2); }
+.halo-preview-foot .halo-preview-spacer { flex: 1; }
+.halo-preview-foot button { border: 0; padding: 0; background: transparent; color: var(--halo-ink-2); font: inherit; font-family: inherit; font-size: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.halo-preview-foot button:hover { color: var(--halo-ink); }
+.halo-preview-foot span:first-child { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.halo-preview-foot span:last-child { flex: none; }
+
+/* the screen arriving is the one moment the card is allowed to glow */
+.halo-pop-ring {
+  position: absolute;
+  inset: -1px;
+  z-index: 6;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--halo-tint) 55%, transparent), 0 0 46px color-mix(in oklab, var(--halo-tint) 30%, transparent);
+  animation: halo-pop 1.1s ease-out forwards;
+}
+.halo-dot[data-tone="live"] { background: var(--ui-green, #6bd586); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-green, #6bd586) 15%, transparent); }
+
+.halo-body[data-tab="screen"] > .halo-screen,
+.halo-body[data-tab="console"] > .halo-console,
+.halo-body[data-tab="preview"] > .halo-preview { animation: halo-tab-in 180ms ease-out both; }
+
+@keyframes halo-pop { 0% { opacity: 0; transform: scale(0.99); } 18% { opacity: 0.95; } 100% { opacity: 0; transform: scale(1.012); } }
+@keyframes halo-screen-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes halo-tab-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 
 /* ── motion ─────────────────────────────────────────────────────────────── */
 @keyframes halo-in { from { opacity: 0; transform: translateY(9px) scale(0.985); } to { opacity: 1; transform: none; } }
@@ -504,10 +758,10 @@ export const CSS = String.raw`
 @keyframes halo-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .halo-card, .halo-msg { animation: none !important; }
+  .halo-card, .halo-msg, .halo-pop-ring, .halo-body[data-tab] > * { animation: none !important; }
   .halo-card[data-anim="true"] { transition: none !important; }
   .halo-orb::after, .halo-dot, .halo-sweep::after, .halo-spin, .halo-thinking .halo-dots i,
-  .halo-caret, .halo-wave i, .halo-skeleton i, .halo-empty-orb::after { animation: none !important; }
+  .halo-caret, .halo-wave i, .halo-skeleton i, .halo-empty-orb::after, .halo-screen-img, .halo-screen-spinner, .halo-tab-dot { animation: none !important; }
 }
 `
 

@@ -68,6 +68,21 @@ const contributions = []
 const storage = new Map()
 const disposers = []
 const toasts = []
+const listeners = new Map()
+
+const onEvent = (type, fn) => {
+  listeners.set(type, [...(listeners.get(type) || []), fn])
+
+  return () => {
+    listeners.set(type, (listeners.get(type) || []).filter(item => item !== fn))
+  }
+}
+
+const emit = (type, payload = {}, sessionId = 'rt-auto') => {
+  for (const fn of listeners.get(type) || []) {
+    fn({ type, session_id: sessionId, payload })
+  }
+}
 
 const ctx = {
   register: contribution => {
@@ -84,7 +99,7 @@ const ctx = {
   },
   registerMany: list => list.map(item => ctx.register(item)),
   onDispose: fn => disposers.push(fn),
-  onEvent: () => () => {},
+  onEvent,
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   storage: {
     get: (key, fallback) => (storage.has(key) ? storage.get(key) : fallback),
@@ -120,7 +135,7 @@ assert('pane registered as floating', Boolean(pane()), JSON.stringify(pane()?.da
 assert('pane has a stable id', pane()?.id === 'window', pane()?.id)
 assert('palette row registered', Boolean(palette()) && typeof palette().data.run === 'function')
 assert('one-time toast fired', toasts.length === 1, `${toasts.length}`)
-assert('announcement persisted', storage.get('announced-v1') === true)
+assert('announcement persisted', storage.get('announced-v2') === true)
 assert('style installed', head.children.some(child => child.id === 'halo-styles'))
 
 // A second register must not re-announce (storage is scoped and persistent).
@@ -135,6 +150,31 @@ assert('toggle hides the pane', !pane())
 row.data.run()
 assert('toggle shows the pane', Boolean(pane()))
 assert('hidden flag cleared', storage.get('hidden') === false)
+
+// The pop-out rule lives at plugin level, so it still fires while hidden.
+const hideNow = () => {
+  if (pane()) {
+    row.data.run()
+  }
+}
+
+host.state.focusedSessionId.set('rt-auto')
+hideNow()
+assert('auto-pop starts from a hidden window', !pane())
+emit('tool.start', { name: 'computer_use' })
+assert('a screen tool auto-shows the pane', Boolean(pane()))
+
+// A terminal (or any non-screen) tool must never take the window.
+hideNow()
+emit('tool.start', { name: 'terminal' })
+assert('a non-screen tool does not pop the window', !pane())
+
+// Another bot's screen tool is not this bot's work.
+host.state.focusedSessionId.set('someone-else')
+hideNow()
+emit('tool.start', { name: 'computer_use' })
+assert('another session does not pop the window', !pane())
+host.state.focusedSessionId.set('rt-auto')
 
 // The build stamp is exposed for diagnosis.
 assert('window.__halo exposes the build', Boolean(globalThis.window.__halo?.build), globalThis.window.__halo?.build)

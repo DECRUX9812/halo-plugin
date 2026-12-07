@@ -14,12 +14,13 @@ import * as SDK from '@hermes/plugin-sdk'
 import { jsx } from 'react/jsx-runtime'
 
 import HaloWindow from './HaloWindow.jsx'
+import { bindAutoScreen } from './auto.js'
 import { setPluginContext } from './session.js'
 import { bindStore, loadHidden, saveHidden } from './store.js'
 import { installStyles } from './styles.js'
 
 const ID = 'halo'
-const BUILD = 'v1.1.0'
+const BUILD = 'v2.0.0'
 const PANES_AREA = SDK.PANES_AREA || 'panes'
 const PALETTE_AREA = SDK.PALETTE_AREA || 'palette'
 
@@ -78,7 +79,7 @@ function toggle() {
 const plugin = {
   id: ID,
   name: 'Halo',
-  description: 'A floating bot window — drag it, resize it, and keep the conversation with you while you work.',
+  description: 'A floating bot station — chat, the bot’s screen, terminal output and any web surface, dragged and resized over your work.',
   defaultEnabled: true,
 
   register(context) {
@@ -102,8 +103,8 @@ const plugin = {
         area: PALETTE_AREA,
         data: {
           id: `${ID}.toggle`,
-          label: 'Halo — floating bot window',
-          keywords: ['bot', 'float', 'floating', 'window', 'chat', 'assistant', 'halo'],
+          label: 'Halo — floating bot station',
+          keywords: ['bot', 'float', 'floating', 'window', 'chat', 'assistant', 'halo', 'screen', 'desktop', 'terminal', 'console'],
           detail: () => `${BUILD} · ${visible ? 'open' : 'hidden'}`,
           detailVariant: 'state',
           keepOpen: true,
@@ -118,16 +119,26 @@ const plugin = {
       show()
     }
 
+    // Bound outside the card so a screen tool can bring Halo back even when
+    // the window was hidden (the pane would not be mounted to hear it).
+    let stopAuto = () => {}
+
+    try {
+      stopAuto = bindAutoScreen(context, { show })
+    } catch (error) {
+      console.error('[halo] auto-screen binding failed', error)
+    }
+
     // One-time receipt: the floating window is a new surface, so say it
     // exists the first time it lands rather than letting it appear silently.
     try {
-      if (!context.storage.get('announced-v1', false) && typeof SDK.host.notify === 'function') {
+      if (!context.storage.get('announced-v2', false) && typeof SDK.host.notify === 'function') {
         SDK.host.notify({
           title: 'Halo is on',
-          message: 'Drag the window by its header. Resize from the bottom-right corner.',
+          message: 'It pops out the bot’s screen when a bot starts using its desktop. Drag the header; resize from any edge.',
           kind: 'info'
         })
-        context.storage.set('announced-v1', true)
+        context.storage.set('announced-v2', true)
       }
     } catch {
       // A toast is not worth failing a registration over.
@@ -140,6 +151,8 @@ const plugin = {
     }
 
     context.onDispose?.(() => {
+      stopAuto()
+
       try {
         paneDisposer?.()
       } catch {

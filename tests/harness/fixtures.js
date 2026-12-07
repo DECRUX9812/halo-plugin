@@ -18,6 +18,9 @@ const tool = (key, name, summary, status = 'done', args = null) => ({
 })
 
 const BASE = {
+  __fixture: true,
+  screen: null,
+  console: null,
   profile: 'spark',
   name: 'Spark',
   connectionId: 'local',
@@ -64,8 +67,28 @@ export function makeFixture(state) {
     return {
       ...BASE,
       busy: true,
-      activity: { kind: 'tool', text: 'Terminal', since: now() - 42_000 },
+      activity: { kind: 'tool', text: 'Desktop', since: now() - 42_000 },
       turnStartedAt: now() - 47_000,
+      screen: {
+        phase: 'live',
+        frames: ['/screen/frame-02.jpg', '/screen/frame-04.jpg', '/screen/frame-06.jpg', '/screen/frame-08.jpg', '/screen/frame-10.jpg', '/screen/frame-12.jpg'],
+        size: { w: 960, h: 600 },
+        since: now() - 18_000
+      },
+      console: {
+        lines: [
+          {
+            key: 'shell-1',
+            proc: 'shoot',
+            text: '$ node tests/harness/shoot.mjs\n▸ working-dark    448×632   overflow 0\n▸ screen-live     760×620   overflow 0\n▸ console-dark    620×540   overflow 0\n'
+          },
+          {
+            key: 'shell-2',
+            proc: 'gates',
+            text: '[gate] pass 1  ok\n[gate] pass 2  ok\n[gate] pass 3  ok\n[gate] pass 4  ok\n'
+          }
+        ]
+      },
       usage: { calls: 9, total: 26400, context_used: 74800, context_percent: 38, cost_usd: 0.11 },
       todos: [
         { content: 'Register the floating pane', status: 'completed' },

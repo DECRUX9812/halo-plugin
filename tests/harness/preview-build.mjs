@@ -20,6 +20,18 @@ const sheet = await b64(path.join(assets, 'agent-avatars-sheet.avif'))
 let bundle = await readFile(path.join(dir, 'bundle.js'), 'utf8')
 bundle = bundle.replace('url(./assets/agent-avatars-sheet.avif)', `url(data:image/avif;base64,${sheet})`)
 
+// The screen tab's fixture points at /screen/frame-NN.jpg; inline them so the
+// one-file preview shows the real captures instead of broken image icons.
+for (let index = 1; index <= 12; index += 1) {
+  const name = `frame-${String(index).padStart(2, '0')}.jpg`
+  const key = `/screen/${name}`
+
+  if (bundle.includes(key)) {
+    const data = await b64(path.join(dir, 'screen', name))
+    bundle = bundle.split(key).join(`data:image/jpeg;base64,${data}`)
+  }
+}
+
 const fontCss = Object.entries(fonts)
   .map(
     ([file, data], index) => `@font-face{font-family:'OpenMono';font-style:normal;font-weight:${[400, 500, 600, 700][index]};font-display:swap;src:url(data:font/woff2;base64,${data}) format('woff2');}`
@@ -31,7 +43,7 @@ const html = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Halo — floating bot window</title>
+<title>Halo — floating bot station</title>
 <style>
 ${fontCss}
 :root {

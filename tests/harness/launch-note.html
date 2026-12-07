@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Launch note · artifact</title>
+<style>
+  :root {
+    --bg: #151517;
+    --panel: #1a1a1d;
+    --line: #2a2a2e;
+    --ink: #ededee;
+    --ink2: #b6b6bc;
+    --ink3: #85858d;
+    --accent: #5b8aff;
+    --sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --mono: 'OpenMono', ui-monospace, 'SF Mono', monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 22px; border-bottom: 1px solid var(--line); background: color-mix(in oklab, var(--bg) 92%, transparent); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px -1px var(--accent); }
+  .bar b { font-size: 11px; font-weight: 600; letter-spacing: .01em; }
+  .bar span { font-size: 10px; color: var(--ink3); }
+  .bar .right { margin-left: auto; display: flex; gap: 6px; }
+  .pill { height: 20px; padding: 0 7px; display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 4px; font-size: 9px; color: var(--ink3); }
+  .page { max-width: 720px; margin: 0 auto; padding: 42px 46px 60px; }
+  .kicker { font-family: var(--mono); font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  h1 { margin: 12px 0 10px; font-size: 29px; line-height: 1.16; font-weight: 640; letter-spacing: -.035em; }
+  .dek { margin: 0 0 26px; font-size: 13px; line-height: 1.62; color: var(--ink2); max-width: 56ch; }
+  .meta { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 30px; }
+  .tag { height: 22px; padding: 0 8px; display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 5px; font-size: 9.5px; color: var(--ink3); }
+  .rule { height: 1px; margin: 0 0 26px; background: linear-gradient(90deg, var(--line), transparent); }
+  h2 { margin: 30px 0 9px; font-size: 14px; font-weight: 620; letter-spacing: -.01em; }
+  p { margin: 0 0 13px; font-size: 12.5px; line-height: 1.7; color: var(--ink2); }
+  strong { color: var(--ink); font-weight: 600; }
+  code { padding: .12em .34em; border-radius: 4px; background: color-mix(in oklab, var(--ink) 7%, transparent); font-family: var(--mono); font-size: .9em; }
+  blockquote { margin: 22px 0; padding: 2px 0 2px 16px; border-left: 2px solid color-mix(in oklab, var(--accent) 60%, transparent); font-size: 13px; line-height: 1.6; color: var(--ink); }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0 26px; }
+  .card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .card b { display: block; margin-bottom: 5px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); }
+  .card span { font-size: 12px; color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0 26px; font-size: 11.5px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); font-weight: 550; }
+  td { color: var(--ink2); }
+  td b { color: var(--ink); font-weight: 550; }
+  .foot { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 9px; color: var(--ink3); display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <span class="dot"></span>
+  <b>launch-note.html</b>
+  <span>/ artifacts</span>
+  <div class="right"><span class="pill">preview</span><span class="pill">read-only</span></div>
+</div>
+<div class="page">
+  <div class="kicker">Launch note · draft 3</div>
+  <h1>The window that stays with the work.</h1>
+  <p class="dek">A bot used to live in a column: always taking width, or gone. Halo floats the bot’s screen and its conversation above the workspace, so the work stays visible while the bot is working.</p>
+  <div class="meta"><span class="tag">floating surface</span><span class="tag">bot screen</span><span class="tag">no layout tax</span><span class="tag">5 min read</span></div>
+  <div class="rule"></div>
+
+  <p>The pain is simple: <strong>you cannot watch two screens at once</strong>. When an agent starts a browser or a board task, the thing you want to see is on another surface — so you switch, and lose the thread you were holding.</p>
+
+  <blockquote>“It should pop out when the board or the agent is working on a screen.”</blockquote>
+
+  <p>Halo makes the screen a <strong>guest of the current workspace</strong>, not another destination. It opens when the bot starts using its desktop, and it folds back to a pill when the work is done.</p>
+
+  <h2>What ships</h2>
+  <div class="cards">
+    <div class="card"><b>Screen</b><span>Live desktop, read-only</span></div>
+    <div class="card"><b>Console</b><span>Terminal output, streaming</span></div>
+    <div class="card"><b>Preview</b><span>Any URL beside the work</span></div>
+  </div>
+
+  <h2>The mechanics</h2>
+  <table>
+    <thead><tr><th>Surface</th><th>Source</th><th>Refresh</th></tr></thead>
+    <tbody>
+      <tr><td><b>Screen</b></td><td>display.thumbnail</td><td>1 fps</td></tr>
+      <tr><td><b>Console</b></td><td>agent.terminal.output</td><td>event stream</td></tr>
+      <tr><td><b>Preview</b></td><td>any URL</td><td>on demand</td></tr>
+    </tbody>
+  </table>
+
+  <p>The card never takes layout width. It can be dragged, resized from any edge, collapsed to a working pill, or expanded to a focus size. Geometry survives a relaunch.</p>
+  <p>The screen is <code>read-only</code> by design: watching must never steal control from the bot. Takeover stays in the full Screen pane.</p>
+
+  <div class="foot"><span>by Spark · 23:12</span><span>3 min ago</span></div>
+</div>
+</body>
+</html>

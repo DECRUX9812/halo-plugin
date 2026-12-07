@@ -248,6 +248,17 @@
       .harness-btn:hover { background: var(--demo-hover); color: var(--demo-ink); }
       .harness-btn[data-on='true'] { background: color-mix(in oklab, var(--demo-accent) 16%, transparent); color: var(--demo-ink); }
 
+      /* demo-only pointer, so the recorded film shows what is being clicked */
+      .demo-cursor {
+        position: fixed; left: 0; top: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px;
+        border-radius: 50%; background: #fff; pointer-events: none; z-index: 9999;
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, .28), 0 2px 10px rgba(0, 0, 0, .5);
+        transition: transform 55ms linear;
+      }
+      .demo-cursor::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .55); opacity: 0; }
+      .demo-cursor[data-down='true']::after { animation: demo-click 260ms ease-out; }
+      @keyframes demo-click { 0% { opacity: .9; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.6); } }
+
       /* ── harness agent orb (stub) ────────────────────────────────────── */
       .agent-orb { position: relative; display: inline-block; border-radius: 50%; overflow: hidden; }
       .agent-orb-art { position: absolute; inset: 0; background-size: 1600% 1600%; filter: contrast(1.08) brightness(1.05); }

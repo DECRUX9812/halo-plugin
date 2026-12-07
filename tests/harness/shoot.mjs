@@ -18,7 +18,12 @@ const matrix = [
   { name: 'working-light', state: 'working', theme: 'light', w: 1440, h: 900 },
   { name: 'idle-light', state: 'idle', theme: 'light', w: 1440, h: 900 },
   { name: 'working-narrow', state: 'working', theme: 'dark', w: 1024, h: 768 },
-  { name: 'empty-narrow', state: 'empty', theme: 'dark', w: 900, h: 700 }
+  { name: 'empty-narrow', state: 'empty', theme: 'dark', w: 900, h: 700 },
+  { name: 'screen-dark', state: 'working', tab: 'screen', theme: 'dark', w: 1440, h: 900 },
+  { name: 'screen-light', state: 'working', tab: 'screen', theme: 'light', w: 1440, h: 900 },
+  { name: 'screen-narrow', state: 'working', tab: 'screen', theme: 'dark', w: 1024, h: 768 },
+  { name: 'console-dark', state: 'working', tab: 'console', theme: 'dark', w: 1440, h: 900 },
+  { name: 'preview-dark', state: 'working', tab: 'preview', preview: '/launch-note.html', theme: 'dark', w: 1440, h: 900 }
 ]
 
 await mkdir(shots, { recursive: true })
@@ -34,13 +39,19 @@ for (const item of matrix) {
     if (message.type() === 'error') errors.push(message.text())
   })
 
-  await page.goto(`${base}/index.html?state=${item.state}&theme=${item.theme}&chrome=0`, { waitUntil: 'networkidle' })
+  const query = new URLSearchParams({ state: item.state, theme: item.theme, chrome: '0' })
+
+  if (item.tab) query.set('tab', item.tab)
+  if (item.preview) query.set('preview', item.preview)
+
+  await page.goto(`${base}/index.html?${query.toString()}`, { waitUntil: 'networkidle' })
   await page.waitForSelector('.halo-card', { timeout: 8000 }).catch(() => {})
-  await page.waitForTimeout(360)
+  await page.waitForTimeout(item.tab ? 950 : 360)
 
   const metrics = await page.evaluate(() => {
     const card = document.querySelector('.halo-card')
     const scroll = document.querySelector('.halo-scroll')
+    const stage = document.querySelector('.halo-screen-stage')
     const head = document.querySelector('.halo-head')
     const send = document.querySelector('.halo-send')
     const rect = card?.getBoundingClientRect()
@@ -49,6 +60,8 @@ for (const item of matrix) {
       card: rect ? { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) } : null,
       viewport: { w: window.innerWidth, h: window.innerHeight },
       scroll: scroll ? { client: scroll.clientHeight, total: scroll.scrollHeight } : null,
+      stage: stage ? { w: Math.round(stage.getBoundingClientRect().width), h: Math.round(stage.getBoundingClientRect().height) } : null,
+      visibleTab: document.querySelector('.halo-tab[data-on="true"]')?.innerText || null,
       head: head ? Math.round(head.getBoundingClientRect().height) : null,
       send: send ? Math.round(send.getBoundingClientRect().width) : null,
       bodyOverflowX: document.body.scrollWidth > window.innerWidth + 1,
@@ -79,13 +92,45 @@ for (const item of matrix) {
   await page.screenshot({ path: path.join(shots, 'focus-dark.png') })
   await page.close()
 }
+// Screen tab: the landscape focus size, and the working pill.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+  await page.goto(`${base}/index.html?state=working&tab=screen&theme=dark&chrome=0`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('.halo-screen-img')
+  await page.waitForTimeout(600)
+  await page.click('.halo-act[title="Focus size"]')
+  await page.waitForTimeout(600)
+  const focus = await page.evaluate(() => {
+    const r = document.querySelector('.halo-card')?.getBoundingClientRect()
+    const s = document.querySelector('.halo-screen-stage')?.getBoundingClientRect()
+    return { card: r ? { w: Math.round(r.width), h: Math.round(r.height) } : null, stage: s ? { w: Math.round(s.width), h: Math.round(s.height) } : null }
+  })
+  await page.screenshot({ path: path.join(shots, 'screen-focus-dark.png') })
+  console.log('\nscreen-focus-dark', focus)
+  await page.close()
+
+  const pill = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+  await pill.goto(`${base}/index.html?state=working&tab=screen&theme=dark&chrome=0`, { waitUntil: 'networkidle' })
+  await pill.waitForSelector('.halo-screen-img')
+  await pill.waitForTimeout(500)
+  await pill.click('.halo-act[title="Collapse"]')
+  await pill.waitForTimeout(500)
+  const compact = await pill.evaluate(() => {
+    const r = document.querySelector('.halo-card')?.getBoundingClientRect()
+    return { card: r ? { w: Math.round(r.width), h: Math.round(r.height) } : null, text: document.querySelector('.halo-card')?.innerText }
+  })
+  await pill.screenshot({ path: path.join(shots, 'screen-compact-dark.png') })
+  console.log('screen-compact-dark', compact)
+  await pill.close()
+}
+
 console.log('compact + focus shots done')
 
 await browser.close()
 
 for (const row of report) {
   console.log(`\n${row.name}  ${row.metrics.card ? `${row.metrics.card.w}×${row.metrics.card.h} @ ${row.metrics.card.x},${row.metrics.card.y}` : 'NO CARD'}`)
-  console.log(`  scroll=${row.metrics.scroll ? `${row.metrics.scroll.client}/${row.metrics.scroll.total}` : '—'} head=${row.metrics.head} send=${row.metrics.send}`)
+  console.log(`  tab=${row.metrics.visibleTab || '—'} scroll=${row.metrics.scroll ? `${row.metrics.scroll.client}/${row.metrics.scroll.total}` : '—'} stage=${row.metrics.stage ? `${row.metrics.stage.w}×${row.metrics.stage.h}` : '—'} head=${row.metrics.head} send=${row.metrics.send}`)
   console.log(`  overflowX=${row.metrics.bodyOverflowX} text="${row.metrics.text}"`)
   if (row.errors.length) console.log(`  ERRORS: ${row.errors.join(' | ').slice(0, 400)}`)
 }

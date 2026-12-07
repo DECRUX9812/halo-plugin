@@ -56,7 +56,7 @@ assert('SE resize keeps the same origin', resized.x === dragged.x && resized.y =
 await page.click('.halo-card .halo-actions .halo-act[title="Collapse"]')
 await page.waitForTimeout(300)
 const compact = await rect()
-assert('collapse shrinks to the pill', compact.h === 84, `h=${compact.h}`)
+assert('collapse shrinks to the pill', compact.h === 66, `h=${compact.h}`)
 assert('body hidden while compact', await page.evaluate(() => getComputedStyle(document.querySelector('.halo-body')).display === 'none'))
 
 // dragging the pill moves it without expanding
@@ -67,7 +67,7 @@ await page.mouse.up()
 await page.waitForTimeout(160)
 const compactDragged = await rect()
 assert('compact drag moves the pill', compactDragged.x === compact.x - 50 && compactDragged.y === compact.y - 30, `${JSON.stringify(compact)} -> ${JSON.stringify(compactDragged)}`)
-assert('compact drag does not expand', compactDragged.h === 84, `h=${compactDragged.h}`)
+assert('compact drag does not expand', compactDragged.h === 66, `h=${compactDragged.h}`)
 
 // expand by clicking the card
 await page.click('.halo-card .halo-id')

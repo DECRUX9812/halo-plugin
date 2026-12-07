@@ -2,6 +2,8 @@
 
 const TOOL_META = {
   terminal: ['Terminal', 'terminal'],
+  computer_use: ['Desktop', 'monitor'],
+  screen: ['Screen', 'monitor'],
   bash: ['Terminal', 'terminal'],
   shell: ['Terminal', 'terminal'],
   read_file: ['Read', 'file'],
